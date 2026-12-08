@@ -8,6 +8,8 @@
 #pragma warning(pop)
 
 #include <filesystem>
+#include <fstream>
+#include <sstream>
 
 #include <TLGCApp.h>
 #include <TLGCData.h>
@@ -141,6 +143,50 @@ void object::test<2>()
 	ensure_equals("Estimated TX", trafoPar.tX.getMetresValue(), 1.0, 1e-10);
 	ensure_equals("Estimated TY", trafoPar.tY.getMetresValue(), 3.0, 1e-10);
 	ensure_equals("Estimated TZ", trafoPar.tZ.getMetresValue(), 7.0, 1e-10);
+}
+
+template<>
+template<>
+void object::test<3>()
+{
+	set_test_name("Testing sim file with zero point sigmas reads back");
+
+	std::stringstream infiler(Simu::POINT_SIGMA_SOBS);
+	ensure("Reading input file successful", r.read(infiler));
+
+	std::string outfileLocation = (std::filesystem::temp_directory_path() / "SIMU_POINT_SIGMA_test").string();
+	std::shared_ptr<TAStreamFormatter> streamFormatter;
+	TLGCApp::initializeStream(projTest, outfileLocation, streamFormatter);
+	TLGCApp::writeSimFile(projTest.get(), outfileLocation, streamFormatter);
+	streamFormatter.reset();
+
+	std::ifstream simFile(outfileLocation + ".sim");
+	ensure("Sim file written", simFile.good());
+	std::stringstream simContent;
+	simContent << simFile.rdbuf();
+	simFile.close();
+	// all three points carry sigmas, so they all belong to the *POIN section
+	ensure("No *CALA section", simContent.str().find("*CALA") == std::string::npos);
+	ensure("No *VXY section", simContent.str().find("*VXY") == std::string::npos);
+
+	auto reread = std::make_shared<TLGCData>();
+	TReader rereader(reread);
+	ensure("Reading sim file successful", rereader.read(simContent));
+
+	// A: SX SY SZ 0 -> fixed in all coordinates
+	const LGCAdjustablePoint &a = reread->getPoints().getObject("A");
+	ensure("A fixed", a.isFixed());
+	ensure_equals("A unknowns", a.getNumUnkn(), 0);
+	// B: all sigmas 1 mm -> free point with three sigma observations
+	const LGCAdjustablePoint &b = reread->getPoints().getObject("B");
+	ensure_equals("B unknowns", b.getNumUnkn(), 3);
+	ensure("B has point sigma", b.hasPointSigma());
+	ensure_equals("B sigma X", b.getPointSigmaData().fSigmas[0], 0.001, 1e-12);
+	// C: SZ 0 without angles -> Z fixed, X and Y free
+	const LGCAdjustablePoint &c = reread->getPoints().getObject("C");
+	ensure_equals("C unknowns", c.getNumUnkn(), 2);
+	ensure("C Z fixed", c.isCoordinateFixed(2));
+	ensure("C X free", !c.isCoordinateFixed(0));
 }
 
 } // namespace tut
