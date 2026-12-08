@@ -455,7 +455,9 @@ void TSimFileWriter::writePoint(TDataTreeIterator frameIt)
 	TSpatialStatus::ESpatialStatus previousPointType(TSpatialStatus::kUnknown);
 	for (auto &point : data->getPoints())
 	{
-		TSpatialStatus::ESpatialStatus currentPointType = point.getSpatialStatus();
+		// the reader accepts point sigmas only in *POIN and derives the fixed coordinates from zero sigmas,
+		// so a point with sigma data is written to *POIN whatever its spatial status
+		TSpatialStatus::ESpatialStatus currentPointType = point.hasPointSigma() ? TSpatialStatus::ESpatialStatus::kVxyz : point.getSpatialStatus();
 		TDataTreeIterator posInTree = point.getFrameTreePosition();
 
 		if (posInTree == frameIt)
