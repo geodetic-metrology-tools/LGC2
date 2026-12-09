@@ -345,8 +345,7 @@ Eigen::Matrix3d LGCAdjustablePoint::transformCovar(const LGCAdjustablePoint &pv,
 		TLOR2LOR completeTrafo = fPointTransfo.getLORTransformation(pv.getFrameTreePosition(), toFrame);
 		const TSparseMatrix &jac = completeTrafo.getPointDerivative(fData, pv);
 
-		// compute the covariance matrix in the destination Frame; covar * jacT (both column-major) visits only the
-		// columns of covar where the jacobian has non-zeros
+		// compute the covariance matrix in the destination Frame; covar * jacT (both column-major) visits only the columns of covar where the jacobian has non-zeros
 		const TSparseMatrix jacT = jac.transpose();
 		return jac * (covar * jacT);
 	}
