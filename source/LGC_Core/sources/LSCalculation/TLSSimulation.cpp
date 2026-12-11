@@ -211,6 +211,7 @@ void TLSSimulation::simulateValues()
 { // generate simulated values
 
 	updateIOPriorSimValues();
+	updateFramePriorSimValues();
 
 	// Tteration through the tree nodes
 	for (TDataTreeIterator itTree = fData.getTree().begin(); itTree != fData.getTree().end(); itTree++)
@@ -471,6 +472,22 @@ void TLSSimulation::updateIOPriorSimValues()
 		for (int i = 0; i < TInstrumentData::TCAMD::kNumIOParams; i++)
 			if (instr.io[i].priorObsIndex >= 0)
 				instr.io[i].value = getSimulatedValue(instr.io[i].adjustable->getProvisionalValue(), instr.io[i].sigma);
+	}
+}
+
+void TLSSimulation::updateFramePriorSimValues()
+{
+	for (auto &node : fData.getTree())
+	{
+		const TransformParameters &prov = node->frame.getProvParam();
+		const std::array<TReal, TTreeEntry::kNumFrameParams> provValues = {prov.tX.getMetresValue(), prov.tY.getMetresValue(), prov.tZ.getMetresValue(),
+			prov.omega.getRadiansValue(), prov.phi.getRadiansValue(), prov.kappa.getRadiansValue(), prov.scale};
+		for (int i = 0; i < TTreeEntry::kNumFrameParams; i++)
+		{
+			auto &prior = node->framePriors[i];
+			if (prior.obsIndex >= 0)
+				prior.value = getSimulatedValue(provValues[i], prior.sigma);
+		}
 	}
 }
 

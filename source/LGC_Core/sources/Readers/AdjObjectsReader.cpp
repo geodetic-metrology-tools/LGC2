@@ -45,9 +45,25 @@ void TKeyFRAME::parse(const std::vector<std::string> &tokens, bool /*activeLine*
 	if (opts.has("SCL"))
 		scale.set(0, 0);
 
+	// a priori sigmas of the free frame parameters: STX, STY, STZ in mm, SRX, SRY, SRZ in cc, SSCL in ppm
+	const std::array<bool, TTreeEntry::kNumFrameParams> isFree = {
+		!translations[0], !translations[1], !translations[2], !rotations[0], !rotations[1], !rotations[2], !scale[0]};
+	const std::array<TReal, TTreeEntry::kNumFrameParams> sigmaToSI = {MM2M, MM2M, MM2M, CC2RAD, CC2RAD, CC2RAD, 1e-6};
+	std::array<TReal, TTreeEntry::kNumFrameParams> priorSigmas{};
+	for (int i = 0; i < TTreeEntry::kNumFrameParams; i++)
+	{
+		const std::string name = TTreeEntry::framePriorNames[i];
+		if (!opts.has(name))
+			continue;
+		if (!isFree[i])
+			throw std::runtime_error("The a priori sigma " + name + " of frame " + tokens[2] + " needs the parameter " + name.substr(1) + " to be free.");
+		const TReal sigma = std::stor(opts.getParam(name));
+		if (!(sigma > 0.0) || !std::isfinite(sigma))
+			throw std::runtime_error("The a priori sigma " + name + " of frame " + tokens[2] + " must be positive.");
+		priorSigmas[i] = sigma * sigmaToSI[i];
+	}
+
 	const auto gon(TAngle::kGons);
-	TransformParameters transfParam;
-	transfParam.tX = TLength(std::stor(tokens[3])); // Translation along X
 
 	std::string trafoName = tokens[2];
 	// Create adjustable helmert transformation
@@ -73,6 +89,18 @@ void TKeyFRAME::parse(const std::vector<std::string> &tokens, bool /*activeLine*
 
 	// Create a new level in the tree using the current transformation definition.
 	proj.addChild(&adjTrafo);
+
+	// the a priori value of a parameter with a sigma is its input value
+	{
+		auto &node = proj.getCurrentNode();
+		node.frameLine = line;
+		const Eigen::VectorXd inputValues = adjTrafo.getEstVector();
+		for (int i = 0; i < TTreeEntry::kNumFrameParams; i++)
+		{
+			node.framePriors[i].sigma = priorSigmas[i];
+			node.framePriors[i].value = inputValues(i);
+		}
+	}
 
 	// check for DEFORM tag on the frame line
 	if (opts.has("DEFORM"))

@@ -67,10 +67,10 @@ void TFRAMEWriter::writeFRAMEAll(TDataTreeIterator frameIt)
 	stream->setTreeDepth((int)frameIt->get()->ID.size()
 		- 1); // Size of the ID is equal to the depth in the tree, which corresponds to the number o TABs to be used in formatting. Zero TABs for ROOT (depth 1).
 
-	writeFRAMEHeader(frameIt->get()->frame.getName(), frameIt->get()->ID);
+	writeFRAMEHeader(frameIt->get()->frame.getName(), frameIt->get()->ID, frameIt->get()->hasFramePrior());
 
 	if (frameIt->get()->frame.getName() != "ROOT")
-		writeFRAMEDefinition(frameIt->get()->frame);
+		writeFRAMEDefinition(frameIt->get()->frame, frameIt->get()->hasFramePrior() ? frameIt->get()->framePriors.data() : nullptr);
 
 	writePoints(frameIt);
 
@@ -980,10 +980,10 @@ void TFRAMEWriter::writeFRAMESimu(TDataTreeIterator frameIt)
 	stream->setTreeDepth((int)frameIt->get()->ID.size()
 		- 1); // Size of the ID is equal to the depth in the tree, which corresponds to the number o TABs to be used in formatting. Zero TABs for ROOT (depth 1).
 
-	writeFRAMEHeader(frameIt->get()->frame.getName(), frameIt->get()->ID);
+	writeFRAMEHeader(frameIt->get()->frame.getName(), frameIt->get()->ID, frameIt->get()->hasFramePrior());
 
 	if (frameIt->get()->frame.getName() != "ROOT")
-		writeFRAMEDefinition(frameIt->get()->frame);
+		writeFRAMEDefinition(frameIt->get()->frame, frameIt->get()->hasFramePrior() ? frameIt->get()->framePriors.data() : nullptr);
 	else
 	{
 		writePoints(frameIt); // Write points for SIMU only in ROOT, not in local nodes
@@ -1072,10 +1072,10 @@ void TFRAMEWriter::writeFRAMEAllReliability(TDataTreeIterator frameIt)
 	stream->setTreeDepth((int)frameIt->get()->ID.size()
 		- 1); // Size of the ID is equal to the depth in the tree, which corresponds to the number o TABs to be used in formatting. Zero TABs for ROOT (depth 1).
 
-	writeFRAMEHeader(frameIt->get()->frame.getName(), frameIt->get()->ID);
+	writeFRAMEHeader(frameIt->get()->frame.getName(), frameIt->get()->ID, frameIt->get()->hasFramePrior());
 
 	if (frameIt->get()->frame.getName() != "ROOT")
-		writeFRAMEDefinition(frameIt->get()->frame);
+		writeFRAMEDefinition(frameIt->get()->frame, frameIt->get()->hasFramePrior() ? frameIt->get()->framePriors.data() : nullptr);
 
 	writeTSTNReliability(frameIt);
 	writeCAMReliability(frameIt);
@@ -1143,7 +1143,7 @@ void TFRAMEWriter::writeFRAMEAllReliability(TDataTreeIterator frameIt)
 	}
 }
 
-void TFRAMEWriter::writeFRAMEHeader(const std::string &name, const std::vector<int> &ID)
+void TFRAMEWriter::writeFRAMEHeader(const std::string &name, const std::vector<int> &ID, bool withPrior)
 {
 	TAStreamFormatter *stream = getStream();
 	int nameWidth = getNameWidth();
@@ -1193,11 +1193,13 @@ void TFRAMEWriter::writeFRAMEHeader(const std::string &name, const std::vector<i
 		(*stream).writeString(obsWidth, "SUNIT");
 		(*stream).writeString(obsWidth, "SIGMA");
 		(*stream).writeString(obsWidth, "FIXED");
+		if (withPrior)
+			(*stream).writeString(obsWidth, "SPRIORI");
 		(*stream) << "\n";
 	}
 }
 
-void TFRAMEWriter::writeFRAMEDefinition(const TAdjustableHelmertTransformation &frame)
+void TFRAMEWriter::writeFRAMEDefinition(const TAdjustableHelmertTransformation &frame, const TTreeEntry::TFramePrior *priors)
 {
 	TAStreamFormatter *stream = getStream();
 	int nameWidth = getNameWidth();
@@ -1215,30 +1217,30 @@ void TFRAMEWriter::writeFRAMEDefinition(const TAdjustableHelmertTransformation &
 	// Writing translations
 	(*stream) << TABs;
 	(*stream).writeStringLeft(nameWidth, "TX");
-	writeTranslationParameter(frame, 0);
+	writeTranslationParameter(frame, 0, priors ? &priors[0] : nullptr);
 
 	(*stream) << TABs;
 	(*stream).writeStringLeft(nameWidth, "TY");
-	writeTranslationParameter(frame, 1);
+	writeTranslationParameter(frame, 1, priors ? &priors[1] : nullptr);
 
 	(*stream) << TABs;
 	(*stream).writeStringLeft(nameWidth, "TZ");
-	writeTranslationParameter(frame, 2);
+	writeTranslationParameter(frame, 2, priors ? &priors[2] : nullptr);
 
 	stream->setPrecisionFormat(anglePrecision);
 
 	// Writing rotations
 	(*stream) << TABs;
 	(*stream).writeStringLeft(nameWidth, "RX");
-	writeRotationParameter(frame, 0);
+	writeRotationParameter(frame, 0, priors ? &priors[3] : nullptr);
 
 	(*stream) << TABs;
 	(*stream).writeStringLeft(nameWidth, "RY");
-	writeRotationParameter(frame, 1);
+	writeRotationParameter(frame, 1, priors ? &priors[4] : nullptr);
 
 	(*stream) << TABs;
 	(*stream).writeStringLeft(nameWidth, "RZ");
-	writeRotationParameter(frame, 2);
+	writeRotationParameter(frame, 2, priors ? &priors[5] : nullptr);
 
 	// Writing scale factor
 	(*stream) << TABs;
@@ -1268,6 +1270,9 @@ void TFRAMEWriter::writeFRAMEDefinition(const TAdjustableHelmertTransformation &
 		(*stream).writeString(obsWidth, "-");
 		(*stream).writeString(obsWidth, "TRUE");
 	}
+	// a priori sigma of the scale in ppm
+	if (priors)
+		writePriorSigma(priors[6].sigma * 1e6, lengthPrecision);
 
 	if (!frame.isFixed())
 	{
@@ -1409,7 +1414,7 @@ void TFRAMEWriter::writePointType(const std::list<AdjPointIter> &lop, TDataTreeI
 	}
 }
 
-void TFRAMEWriter::writeTranslationParameter(const TAdjustableHelmertTransformation &frameDef, int transl)
+void TFRAMEWriter::writeTranslationParameter(const TAdjustableHelmertTransformation &frameDef, int transl, const TTreeEntry::TFramePrior *prior)
 {
 	assert3D(transl);
 	TAStreamFormatter *stream = getStream();
@@ -1445,10 +1450,13 @@ void TFRAMEWriter::writeTranslationParameter(const TAdjustableHelmertTransformat
 		(*stream).writeString(obsWidth, "-");
 		(*stream).writeString(obsWidth, "TRUE");
 	}
+	// a priori sigma in mm
+	if (prior)
+		writePriorSigma(prior->sigma * M2MM, lengthResPrecision);
 	(*stream) << "\n";
 }
 
-void TFRAMEWriter::writeRotationParameter(const TAdjustableHelmertTransformation &frameDef, int rot)
+void TFRAMEWriter::writeRotationParameter(const TAdjustableHelmertTransformation &frameDef, int rot, const TTreeEntry::TFramePrior *prior)
 {
 	assert3D(rot);
 	TAStreamFormatter *stream = getStream();
@@ -1484,7 +1492,19 @@ void TFRAMEWriter::writeRotationParameter(const TAdjustableHelmertTransformation
 		(*stream).writeString(obsWidth, "-");
 		(*stream).writeString(obsWidth, "TRUE");
 	}
+	// a priori sigma in cc
+	if (prior)
+		writePriorSigma(prior->sigma * RAD2CC, angleResidualPrecision);
 	(*stream) << "\n";
+}
+
+void TFRAMEWriter::writePriorSigma(TReal sigma, int precision)
+{
+	TAStreamFormatter *stream = getStream();
+	if (sigma > 0.0)
+		(*stream).writeDouble(getObsWidth(), precision, sigma);
+	else
+		(*stream).writeString(getObsWidth(), "-");
 }
 
 void TFRAMEWriter::writeTSTNReliability(TDataTreeIterator frameIt)

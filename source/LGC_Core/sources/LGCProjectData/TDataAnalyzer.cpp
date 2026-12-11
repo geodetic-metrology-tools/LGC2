@@ -1388,6 +1388,22 @@ void TDataAnalyzer::assignEOIndices()
 			}
 		}
 	}
+
+	// the frame parameters with an a priori sigma are observed
+	for (auto &node : fData.getTree())
+	{
+		for (auto &prior : node->framePriors)
+		{
+			prior.obsIndex = -1;
+			if (prior.sigma > 0.0)
+			{
+				prior.obsIndex = fData.fUEOIndices.OIndex;
+				fData.fObsIndexToLineNumber[fData.fUEOIndices.OIndex] = node->frameLine;
+				fData.fUEOIndices.OIndex++;
+				fData.fUEOIndices.EIndex++;
+			}
+		}
+	}
 }
 
 void TDataAnalyzer::checkPDOR(TFileLogger &fileLog, bool dataConsistent)

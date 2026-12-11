@@ -43,6 +43,7 @@ set(tests_SOURCES
 	sources/testSlaveConstraints.cpp
 	sources/testStatistics.cpp
 	sources/testPointGroupConstraints.cpp
+	sources/testFrameWithSigma.cpp
 	sources/testPointWithSigma.cpp
 	sources/testEREL.cpp
 	sources/testDLEV.cpp
@@ -72,6 +73,7 @@ set(tests_INPUT
 	headers/testSlaveConstraints.h
 	headers/testStatistics.h
 	headers/testPointGroupConstraints.h
+	headers/testFrameWithSigma.h
 	headers/testPointWithSigma.h
 	headers/testEREL.h
 	headers/testDLEV.h

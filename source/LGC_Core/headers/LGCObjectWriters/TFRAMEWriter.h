@@ -38,11 +38,12 @@ public:
 	///	Writes all reliability parameters of all observation belonging to this frame.
 	void writeFRAMEAllReliability(TDataTreeIterator frameIt);
 
-	/// Writes the frame header.
-	void writeFRAMEHeader(const std::string &name, const std::vector<int> &ID = std::vector<int>());
+	/// Writes the frame header, with the column of the a priori sigmas if withPrior is TRUE.
+	void writeFRAMEHeader(const std::string &name, const std::vector<int> &ID = std::vector<int>(), bool withPrior = false);
 
 	/// Writes the frame definition, taking a adjustableHelmertTRansformation for reusability.
-	void writeFRAMEDefinition(const TAdjustableHelmertTransformation &frame);
+	/// priors: the a priori values and sigmas of the 7 frame parameters, or nullptr to write no a priori sigma column
+	void writeFRAMEDefinition(const TAdjustableHelmertTransformation &frame, const TTreeEntry::TFramePrior *priors = nullptr);
 
 	/*!
 		\brief Writes all points defined in this frame.
@@ -52,9 +53,11 @@ public:
 
 private:
 	/// Writes translation parameter related stuff
-	void writeTranslationParameter(const TAdjustableHelmertTransformation &frameDef, int transl);
+	void writeTranslationParameter(const TAdjustableHelmertTransformation &frameDef, int transl, const TTreeEntry::TFramePrior *prior = nullptr);
 	/// Writes rotation parameter related stuff
-	void writeRotationParameter(const TAdjustableHelmertTransformation &frameDef, int rot);
+	void writeRotationParameter(const TAdjustableHelmertTransformation &frameDef, int rot, const TTreeEntry::TFramePrior *prior = nullptr);
+	/// Writes the a priori sigma of a frame parameter in the SPRIORI column, "-" if the parameter has none
+	void writePriorSigma(TReal sigma, int precision);
 	/// Writes header for point summary
 	void writeResultsPtsHeader(const TSpatialStatus::ESpatialStatus status, const int ptNumber, bool isLocal);
 

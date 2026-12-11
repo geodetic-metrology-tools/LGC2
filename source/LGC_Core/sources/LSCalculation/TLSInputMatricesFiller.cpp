@@ -1995,6 +1995,28 @@ bool TLSInputMatricesFiller::fillParameterWeights(TLGCData *projData, TLSInputMa
 			isProcessOK &= matrices->addWeightInvMtrxElement(obsIdx, obsIdx, variance);
 		}
 	}
+
+	// observations of the frame parameters with an a priori sigma
+	for (const auto &node : projData->getTree())
+	{
+		const TAdjustableHelmertTransformation &frame = node->frame;
+		const Eigen::VectorXd estValues = frame.getEstVector();
+		for (int i = 0; i < TTreeEntry::kNumFrameParams; i++)
+		{
+			const auto &prior = node->framePriors[i];
+			if (prior.obsIndex < 0)
+				continue;
+			const int uidx = i < 3 ? frame.getTranslationUnknIndex(i) : i < 6 ? frame.getRotationUnknIndex(i - 3) : frame.getScaleUnknIndex();
+			TReal misclosure = estValues(i) - prior.value;
+			if (i >= 3 && i < 6) // rotation difference in (-pi, pi]
+				misclosure = std::remainder(misclosure, 2.0 * M_PI);
+			const TReal variance = pow2q(prior.sigma);
+			isProcessOK &= matrices->addFirstDgnMtrxElement(prior.obsIndex, uidx, 1.0);
+			isProcessOK &= matrices->setMisclosureVectorElement(prior.obsIndex, misclosure);
+			isProcessOK &= matrices->addWeightMtrxElement(prior.obsIndex, prior.obsIndex, 1.0 / variance);
+			isProcessOK &= matrices->addWeightInvMtrxElement(prior.obsIndex, prior.obsIndex, variance);
+		}
+	}
 	return isProcessOK;
 }
 

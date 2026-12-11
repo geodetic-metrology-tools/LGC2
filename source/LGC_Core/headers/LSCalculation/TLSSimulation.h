@@ -99,6 +99,8 @@ private:
 	void updateUVSimValues(TCAM &camera, const TDataTreeIterator &cameraFrame);
 	/// Simulates the a priori values of the interior orientation parameters of pixel cameras
 	void updateIOPriorSimValues();
+	/// simulates the a priori values of the frame parameters with an a priori sigma around their provisional values
+	void updateFramePriorSimValues();
 
 	void updateINCLYSimValues(const TINCLYROM &inclyROM, std::list<TINCLY> &incly);
 	void updateROLLYSimValues(const TROLLYROM &rollyROM, std::list<TROLLY> &rolly);

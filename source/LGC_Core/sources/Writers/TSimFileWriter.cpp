@@ -369,10 +369,21 @@ void TSimFileWriter::writeFrameHeader(TDataTreeIterator frameIt)
 
 	if (!frameIt->get()->isROOTNode())
 	{
-		(*stream) << "*FRAME" << sep << frameIt->get()->frame.getName() << sep << frameIt->get()->frame.getProvTranslation(0).getMetresValue() << sep
-				  << frameIt->get()->frame.getProvTranslation(1).getMetresValue() << sep << frameIt->get()->frame.getProvTranslation(2).getMetresValue() << sep
-				  << frameIt->get()->frame.getProvRotation(0).getGonsValue() << sep << frameIt->get()->frame.getProvRotation(1).getGonsValue() << sep
-				  << frameIt->get()->frame.getProvRotation(2).getGonsValue() << sep << frameIt->get()->frame.getProvScale() << sep;
+		// the value of a parameter with an a priori sigma is its a priori value, which may be simulated
+		const auto &priors = frameIt->get()->framePriors;
+		const auto &frame = frameIt->get()->frame;
+		const std::array<TReal, TTreeEntry::kNumFrameParams> provValues = {frame.getProvTranslation(0).getMetresValue(), frame.getProvTranslation(1).getMetresValue(),
+			frame.getProvTranslation(2).getMetresValue(), frame.getProvRotation(0).getRadiansValue(), frame.getProvRotation(1).getRadiansValue(),
+			frame.getProvRotation(2).getRadiansValue(), frame.getProvScale()};
+		(*stream) << "*FRAME" << sep << frame.getName() << sep;
+		for (int i = 0; i < TTreeEntry::kNumFrameParams; i++)
+		{
+			const TReal value = priors[i].sigma > 0.0 ? priors[i].value : provValues[i];
+			(*stream) << (i >= 3 && i < 6 ? value * RAD2GON : value) << sep;
+		}
+		for (int i = 0; i < TTreeEntry::kNumFrameParams; i++)
+			if (priors[i].sigma > 0.0)
+				(*stream) << TTreeEntry::framePriorNames[i] << sep << (i < 3 ? priors[i].sigma * M2MM : i < 6 ? priors[i].sigma * RAD2CC : priors[i].sigma * 1e6) << sep;
 
 		if (!frameIt->get()->frame.isTranslationFixed(0))
 			(*stream) << "TX" << sep;
