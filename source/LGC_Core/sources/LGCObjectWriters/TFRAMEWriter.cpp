@@ -1270,9 +1270,9 @@ void TFRAMEWriter::writeFRAMEDefinition(const TAdjustableHelmertTransformation &
 		(*stream).writeString(obsWidth, "-");
 		(*stream).writeString(obsWidth, "TRUE");
 	}
-	// a priori sigma of the scale in ppm
+	// a priori sigma of the scale, unitless like its sigma
 	if (priors)
-		writePriorSigma(priors[6].sigma * 1e6, lengthPrecision);
+		writePriorSigma(priors[6].sigma, lengthPrecision);
 
 	if (!frame.isFixed())
 	{
