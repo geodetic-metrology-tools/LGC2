@@ -151,8 +151,8 @@ void TResultsFileWriter::writeTitle()
 	(*stream) << "                          ****          ****        ****    ****       ****             ****                                     " << endl;
 	(*stream) << "                          ****          ****                ****                        ****                                     " << endl;
 	(*stream) << "                          ****          ****                ****                 ***********                                     " << endl;
-	(*stream) << " ***********************  ****          ****      *******   ****                 ***********    ***********************             " << endl;
-	(*stream) << " ***********************  ****          ****      *******   ****                 ****            ***********************             " << endl;
+	(*stream) << " ***********************  ****          ****      *******   ****                 ***********    ***********************          " << endl;
+	(*stream) << " ***********************  ****          ****      *******   ****                 ****           ***********************          " << endl;
 	(*stream) << "                          ****          ****       ******   ****       ****      ****                                            " << endl;
 	(*stream) << "                          ***********    ****     **** **    ****     ****       ****                                            " << endl;
 	(*stream) << "                          ***********     ***********         ***********        ***********                                     " << endl;
@@ -539,16 +539,11 @@ void TResultsFileWriter::writeFramesResults()
 	{
 		frameWriter.writeFRAMEAll(itTree); // Writes
 	}
-}
 
-void TResultsFileWriter::transfUsingGeoid(TPositionVector &pv, const TRefSystemFactory::ERefFrame &rf)
-{
-	if (rf == TRefSystemFactory::ERefFrame::kCERNXYHsSphereSPS)
-		TXYH2CCS::CCS2XYHs(pv);
-	else if (rf == TRefSystemFactory::ERefFrame::kCernXYHg00Machine)
-		TXYH2CCS::CCS2XYHg2000Machine(pv);
-	else if (rf == TRefSystemFactory::ERefFrame::kCernXYHg85Machine)
-		TXYH2CCS::CCS2XYHg1985Machine(pv);
+	// write the adjustable sag elements after all frames/stations: the sag block can be
+	// large and is consulted less often than the observation residuals above
+	if (fProjectData->getSags().numObjects() > 0)
+		frameWriter.writeSagAdjustable();
 }
 
 // write the summary for the number of measurements of the given description

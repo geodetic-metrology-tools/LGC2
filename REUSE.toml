@@ -10,9 +10,13 @@ path = [
     ".gitignore",
     ".gitlab-ci.yml",
     ".gitmodules",
-    "*.md",
+    "**/*.md",
+    "**/*.pdf",
+    "*.yaml",
 	"DCO.txt",
 	"LGC.ico",
+    "**/*.tex",
+	"dependency.csv",
 ]
 precedence = "override"
 SPDX-FileCopyrightText = "CERN"
@@ -21,7 +25,7 @@ SPDX-License-Identifier = "CC-BY-4.0"
 # --- Source, scripts, and build/config files ---
 [[annotations]]
 path = [
-    "source/**/CMakeLists.txt", 
+    "source/**/CMakeLists.txt",
     "source/**/*.def",
     "source/**/*.in",
     "source/**/*.py",
@@ -46,8 +50,8 @@ path = [
     "source/LGC_Tests/testFiles/**/*.res",
     "source/LGC_Tests/testFiles/**/*.out",
     "source/LGC_Tests/testFiles/**/*.m",
+    "source/pyLGC/**/*.lgc2",
 ]
 precedence = "override"
 SPDX-FileCopyrightText = "NONE"
 SPDX-License-Identifier = "GPL-3.0-or-later"
-

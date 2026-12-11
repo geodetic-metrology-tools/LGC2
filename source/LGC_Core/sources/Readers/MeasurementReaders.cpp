@@ -122,7 +122,7 @@ void TKeyCAM::parse(const std::vector<std::string> &tokens, bool activeLine, int
 	TOptionHelper opts(tokens.cbegin() + 3, tokens.cend());
 
 	instrument.defTarget = opts.getParamS("TRGT", instrument.defTarget);
-	instrument.sigmaInstrCentering = TLength(opts.getParamR("ICSE", instrument.sigmaInstrCentering), TLength::EUnits::kMillimetres); // value given in mili-meters [mm], returned value in meters [m]
+	instrument.sigmaInstrCentering = TLength(opts.getParamRmm2m("ICSE", instrument.sigmaInstrCentering));
 
 	// emplace this Camera
 	proj.getCurrentNode().measurements.fCAM.emplace_back(cam);
@@ -176,27 +176,23 @@ void TKeyUVEC::parse(const std::vector<std::string> &tokens, bool activeLine, in
 		uvec.setActive(getCAM().uvecActive && activeLine); // Active only if ROM is active as well
 		uvec.obsID = std::string(opts.getParamS("ID", uvec.obsID));
 
-		// If last token starts with a comment character, store it as a end of line comment
-		const char fOfLastToken = tokens.back().at(0);
-		if (fOfLastToken == '$' || fOfLastToken == '%')
-			uvec.eolcomment = tokens.back();
+		assignEOLCommentFromTokens(uvec.eolcomment, tokens);
 
 		// Measured unit vector save, if it is not a simulation
 		if (hasAllParams)
 		{
 			TFreeVector vectorMeasurement(std::stor(tokens.at(1)), std::stor(tokens.at(2)), std::stor(tokens.at(3)), TCoordSysFactory::k3DCartesian);
 
-			if (isZero(vectorMeasurement.getZ().getMetresValue()))
-				throw std::runtime_error("Input of UVEC measurement is not correct: "
-										 "Z coordinate of the unit vector can not be ZERO or close to it.");
-
 			TReal vectorLength = vectorMeasurement.length().getMetresValue();
 
 			if (!((1 - lengthTolerance) < vectorLength && (1 + lengthTolerance) > vectorLength)) // If vectorLength is not 1 with a given tolerance
 				throw std::runtime_error("UVEC measurement input values are not correct: "
-										 "Given vector is not a unit vector.");
+										 "Given vector is not a unit vector. "
+										 "Note: only the x and y components are used in the adjustment; "
+										 "the z component is ignored but all three should approximately form a unit vector.");
 
 			uvec.setVectorMeasurement(vectorMeasurement);
+			uvec.signUz = (vectorMeasurement.getZ().getMetresValue() >= 0.0) ? 1.0 : -1.0;
 		}
 
 		// Store this UVEC measurement
@@ -248,27 +244,23 @@ void TKeyUVD::parse(const std::vector<std::string> &tokens, bool activeLine, int
 		uvd.setActive(getCAM().uvdActive && activeLine); // Active only if ROM is active as well
 		uvd.obsID = std::string(opts.getParamS("ID", uvd.obsID));
 
-		// If last token starts with a comment character, store it as a end of line comment
-		const char fOfLastToken = tokens.back().at(0);
-		if (fOfLastToken == '$' || fOfLastToken == '%')
-			uvd.eolcomment = tokens.back();
+		assignEOLCommentFromTokens(uvd.eolcomment, tokens);
 
 		// Measured unit vector and distance save if it is not a simulation
 		if (hasAllParams)
 		{
 			TFreeVector vectorMeasurement(std::stor(tokens.at(1)), std::stor(tokens.at(2)), std::stor(tokens.at(3)), TCoordSysFactory::k3DCartesian);
 
-			if (isZero(vectorMeasurement.getZ().getMetresValue()))
-				throw std::runtime_error("UVD measurement input values are not correct: "
-										 "Z coordinate of the unit vector can not be ZERO or close to it.");
-
 			TReal vectorLength = vectorMeasurement.length().getMetresValue();
 
-			if (!((1 - lengthTolerance) < vectorLength && (1 + lengthTolerance) > vectorLength)) // If vectorLength is not 1 with a given tolerance
+			if (!((1 - lengthTolerance) < vectorLength && (1 + lengthTolerance) > vectorLength))
 				throw std::runtime_error("UVD measurement input values are not correct: "
-										 "Given vector is not a unit vector.");
+										 "Given vector is not a unit vector. "
+										 "Note: only the x and y components are used in the adjustment; "
+										 "the z component is ignored but all three should approximately form a unit vector.");
 
 			uvd.setVectorMeasurement(vectorMeasurement);
+			uvd.signUz = (vectorMeasurement.getZ().getMetresValue() >= 0.0) ? 1.0 : -1.0;
 			uvd.setDistance(TLength(std::stor(tokens.at(4))));
 		}
 
@@ -354,10 +346,7 @@ void TKeyPLR3D::parse(const std::vector<std::string> &tokens, bool activeLine, i
 		plr.setActive(getROM()->plrActive && activeLine); // Active only if ROM is active as well
 		plr.obsID = std::string(opts.getParamS("ID", plr.obsID));
 
-		// If last token starts with a comment character, store it as a end of line comment
-		const char fOfLastToken = tokens.back().at(0);
-		if (fOfLastToken == '$' || fOfLastToken == '%')
-			plr.eolcomment = tokens.back();
+		assignEOLCommentFromTokens(plr.eolcomment, tokens);
 
 		if (hasAllParams)
 		{ // Store value if it is not a simulation
@@ -427,10 +416,7 @@ void TKeyANGL::parse(const std::vector<std::string> &tokens, bool activeLine, in
 		angl.setActive(getROM()->anglActive && activeLine); // Active only if ROM is active as well
 		angl.obsID = std::string(opts.getParamS("ID", angl.obsID));
 
-		// If last token starts with a comment character, store it as a end of line comment
-		const char fOfLastToken = tokens.back().at(0);
-		if (fOfLastToken == '$' || fOfLastToken == '%')
-			angl.eolcomment = tokens.back();
+		assignEOLCommentFromTokens(angl.eolcomment, tokens);
 
 		if (hasAllParams)
 			angl.setAngle(TAngle(std::stor(tokens.at(1)), TAngle::kGons));
@@ -483,10 +469,7 @@ void TKeyZEND::parse(const std::vector<std::string> &tokens, bool activeLine, in
 		zend.setActive(getROM()->zendActive && activeLine); // Active only if ROM is active as well
 		zend.obsID = std::string(opts.getParamS("ID", zend.obsID));
 
-		// If last token starts with a comment character, store it as a end of line comment
-		const char fOfLastToken = tokens.back().at(0);
-		if (fOfLastToken == '$' || fOfLastToken == '%')
-			zend.eolcomment = tokens.back();
+		assignEOLCommentFromTokens(zend.eolcomment, tokens);
 
 		if (hasAllParams)
 		{
@@ -556,10 +539,7 @@ void TKeyDIST::parse(const std::vector<std::string> &tokens, bool activeLine, in
 		dist.setActive(getROM()->distActive && activeLine); // Active only if ROM is active as well
 		dist.obsID = std::string(opts.getParamS("ID", dist.obsID));
 
-		// If last token starts with a comment character, store it as a end of line comment
-		const char fOfLastToken = tokens.back().at(0);
-		if (fOfLastToken == '$' || fOfLastToken == '%')
-			dist.eolcomment = tokens.back();
+		assignEOLCommentFromTokens(dist.eolcomment, tokens);
 	}
 }
 
@@ -617,10 +597,7 @@ void TKeyECTH::parse(const std::vector<std::string> &tokens, bool activeLine, in
 		ecth.setActive(getROM()->ecthActive && activeLine); // Active only if ROM is active as well
 		ecth.obsID = std::string(opts.getParamS("ID", ecth.obsID));
 
-		// If last token starts with a comment character, store it as a end of line comment
-		const char fOfLastToken = tokens.back().at(0);
-		if (fOfLastToken == '$' || fOfLastToken == '%')
-			ecth.eolcomment = tokens.back();
+		assignEOLCommentFromTokens(ecth.eolcomment, tokens);
 	}
 }
 
@@ -679,10 +656,7 @@ void TKeyECDIR::parse(const std::vector<std::string> &tokens, bool activeLine, i
 		ecdir.setActive(getROM()->ecdirActive && activeLine); // Active only if ROM is active as well
 		ecdir.obsID = std::string(opts.getParamS("ID", ecdir.obsID));
 
-		// If last token starts with a comment character, store it as a end of line comment
-		const char fOfLastToken = tokens.back().at(0);
-		if (fOfLastToken == '$' || fOfLastToken == '%')
-			ecdir.eolcomment = tokens.back();
+		assignEOLCommentFromTokens(ecdir.eolcomment, tokens);
 	}
 }
 
@@ -728,10 +702,7 @@ void TKeyDHOR::parse(const std::vector<std::string> &tokens, bool activeLine, in
 		dhor.setActive(getROM()->dhorActive && activeLine); // Active only if ROM is active as well
 		dhor.obsID = std::string(opts.getParamS("ID", dhor.obsID));
 
-		// If last token starts with a comment character, store it as a end of line comment
-		const char fOfLastToken = tokens.back().at(0);
-		if (fOfLastToken == '$' || fOfLastToken == '%')
-			dhor.eolcomment = tokens.back();
+		assignEOLCommentFromTokens(dhor.eolcomment, tokens);
 	}
 }
 
@@ -805,10 +776,7 @@ void TKeyDSPT::parse(const std::vector<std::string> &tokens, bool activeLine, in
 		dspt.setActive(proj.getCurrentNode().measurements.fEDM.back().isActive() && activeLine); // Active only if station active as well
 		dspt.obsID = std::string(opts.getParamS("ID", dspt.obsID));
 
-		// If last token starts with a comment character, store it as a end of line comment
-		const char fOfLastToken = tokens.back().at(0);
-		if (fOfLastToken == '$' || fOfLastToken == '%')
-			dspt.eolcomment = tokens.back();
+		assignEOLCommentFromTokens(dspt.eolcomment, tokens);
 	}
 }
 
@@ -853,10 +821,7 @@ void TKeyDVER::parse(const std::vector<std::string> &tokens, bool activeLine, in
 		dver.setActive(proj.getCurrentNode().measurements.dverActive && activeLine); // Active only if ROM active as well
 		dver.obsID = std::string(opts.getParamS("ID", dver.obsID));
 
-		// If last token starts with a comment character, store it as a end of line comment
-		const char fOfLastToken = tokens.back().at(0);
-		if (fOfLastToken == '$' || fOfLastToken == '%')
-			dver.eolcomment = tokens.back();
+		assignEOLCommentFromTokens(dver.eolcomment, tokens);
 	}
 }
 
@@ -954,6 +919,7 @@ void TKeyDLEV::parse(const std::vector<std::string> &tokens, bool activeLine, in
 		dlev.line = line;
 		dlev.setActive(levelGrOfMeas.isActive() && activeLine); // Active only if station active as well
 		dlev.obsID = std::string(opts.getParamS("ID", dlev.obsID));
+		assignEOLCommentFromTokens(dlev.eolcomment, tokens);
 
 		levelGrOfMeas.measDLEV.emplace_back(dlev);
 	}
@@ -1002,6 +968,7 @@ void TKeyECHO::parse(const std::vector<std::string> &tokens, bool activeLine, in
 		echo.line = line;
 		echo.setActive(echoROMLatest.isActive() && activeLine); // Active only if ROM active as well
 		echo.obsID = std::string(opts.getParamS("ID", echo.obsID));
+		assignEOLCommentFromTokens(echo.eolcomment, tokens);
 
 		echoROMLatest.measECHO.emplace_back(echo);
 
@@ -1075,6 +1042,7 @@ void TKeyECVE::parse(const std::vector<std::string> &tokens, bool activeLine, in
 		ecve.line = line;
 		ecve.setActive(ecveROMLatest.isActive() && activeLine); // Active only if ROM active as well
 		ecve.obsID = std::string(opts.getParamS("ID", ecve.obsID));
+		assignEOLCommentFromTokens(ecve.eolcomment, tokens);
 
 		ecveROMLatest.measECVE.emplace_back(ecve);
 
@@ -1138,6 +1106,7 @@ void TKeyECSP::parse(const std::vector<std::string> &tokens, bool activeLine, in
 		ecsp.line = line;
 		ecsp.setActive(ecspROMLatest.isActive() && activeLine); // Active only if ROM active as well
 		ecsp.obsID = std::string(opts.getParamS("ID", ecsp.obsID));
+		assignEOLCommentFromTokens(ecsp.eolcomment, tokens);
 
 		ecspROMLatest.measECSP.emplace_back(ecsp);
 
@@ -1211,10 +1180,7 @@ void TKeyORIE::parse(const std::vector<std::string> &tokens, bool activeLine, in
 		orie.setActive(proj.getCurrentNode().measurements.fORIE.back().isActive() && activeLine); // Active only if ROM active as well
 		orie.obsID = std::string(opts.getParamS("ID", orie.obsID));
 
-		// If last token starts with a comment character, store it as a end of line comment
-		const char fOfLastToken = tokens.back().at(0);
-		if (fOfLastToken == '$' || fOfLastToken == '%')
-			orie.eolcomment = tokens.back();
+		assignEOLCommentFromTokens(orie.eolcomment, tokens);
 
 		if (hasAllParams)
 			orie.setAngle(TAngle(std::stor(tokens.at(1)), TAngle::kGons));
@@ -1264,10 +1230,7 @@ void TKeyRADI::parse(const std::vector<std::string> &tokens, bool activeLine, in
 		radi.setActive(proj.getCurrentNode().measurements.radiActive && activeLine); // Active only if ROM active as well
 		radi.obsID = std::string(opts.getParamS("ID", radi.obsID));
 
-		// If last token starts with a comment character, store it as a end of line comment
-		const char fOfLastToken = tokens.back().at(0);
-		if (fOfLastToken == '$' || fOfLastToken == '%')
-			radi.eolcomment = tokens.back();
+		assignEOLCommentFromTokens(radi.eolcomment, tokens);
 	}
 }
 
@@ -1305,10 +1268,7 @@ void TKeyOBSXYZ::parse(const std::vector<std::string> &tokens, bool activeLine, 
 		obsxyz.setActive(proj.getCurrentNode().measurements.obsxyzActive && activeLine); // Active only if ROM active as well
 		obsxyz.obsID = std::string(opts.getParamS("ID", obsxyz.obsID));
 
-		// If last token starts with a comment character, store it as a end of line comment
-		const char fOfLastToken = tokens.back().at(0);
-		if (fOfLastToken == '$' || fOfLastToken == '%')
-			obsxyz.eolcomment = tokens.back();
+		assignEOLCommentFromTokens(obsxyz.eolcomment, tokens);
 	}
 }
 
@@ -1377,6 +1337,7 @@ void TKeyINCLY::parse(const std::vector<std::string> &tokens, bool activeLine, i
 		incly.line = line;
 		incly.setActive(proj.getCurrentNode().measurements.fINCLY.back().isActive() && activeLine); // Active only if ROM active as well
 		incly.obsID = std::string(opts.getParamS("ID", incly.obsID));
+		assignEOLCommentFromTokens(incly.eolcomment, tokens);
 
 		proj.getCurrentNode().measurements.fINCLY.back().measINCLY.emplace_back(incly);
 	}
@@ -1384,34 +1345,34 @@ void TKeyINCLY::parse(const std::vector<std::string> &tokens, bool activeLine, i
 
 /*
  * ROLLY Keyword Parser
- * 
+ *
  * Parses ROLLY inclinometer measurement data from input files and constructs
  * measurement objects with appropriate parameters, instrument settings, and
  * quality indicators. This function handles both header lines (defining new
  * measurement rounds) and data lines (defining individual measurements).
- * 
+ *
  * The parser supports two types of input lines:
- * 
+ *
  * HEADER LINE (starts with "*"):
  * - Defines a new ROLLY Round of Measurements (ROM)
  * - Specifies the INCL instrument ID for the measurement round
  * - Creates the measurement round container
  * - Validates that ROLLY measurements are only in sub-frames
- * 
+ *
  * DATA LINE (measurement data):
  * - Defines individual ROLLY measurements within a round
  * - Specifies target point, observed angle, and optional parameters
  * - Applies instrument settings and correction parameters
  * - Handles duplicate detection and measurement validation
- * 
+ *
  * @param tokens: Vector of string tokens parsed from the input line
  * @param activeLine: Boolean indicating if this line should be processed
  * @param line: Line number for error reporting and debugging
- * 
+ *
  * @throws std::runtime_error: When input format is invalid, measurements are
  *                             attempted in root frames, instruments are not found,
  *                             or duplicate measurements are detected
- * 
+ *
  * @note ROLLY measurements use INCL instruments but maintain separate measurement
  *       structures. The parser enforces sub-frame restrictions and provides
  *       comprehensive parameter validation for robust measurement processing.
@@ -1420,11 +1381,11 @@ void TKeyROLLY::parse(const std::vector<std::string> &tokens, bool activeLine, i
 {
 	// Determine if this is a header line (starts with "*") or a data line
 	bool firstline(tokens.size() > 0 && tokens.at(0) == "*");
-	
+
 	if (firstline)
 	{
 		// HEADER LINE: Create new ROLLY Round of Measurements (ROM)
-		
+
 		// Validate minimum required parameters: must have instrument ID
 		if (tokens.size() < 3)
 			throw std::runtime_error("ROLLY measurement must have at least 1 entry, the INCL instrument ID");
@@ -1439,8 +1400,8 @@ void TKeyROLLY::parse(const std::vector<std::string> &tokens, bool activeLine, i
 		// Create new ROLLY measurement round with specified instrument and current position
 		// The instrument is retrieved from the instruments collection using the provided ID
 		TROLLYROM rollyRom(finstruments.getDevice(finstruments.fINCL, tokens.at(2)), proj.getCurrentPosition());
-		rollyRom.line = line;                    // Store line number for error reporting
-		rollyRom.setActive(activeLine);          // Set active status for the round
+		rollyRom.line = line; // Store line number for error reporting
+		rollyRom.setActive(activeLine); // Set active status for the round
 
 		// Add the new measurement round to the current frame's measurements
 		proj.getCurrentNode().measurements.fROLLY.emplace_back(rollyRom);
@@ -1453,7 +1414,7 @@ void TKeyROLLY::parse(const std::vector<std::string> &tokens, bool activeLine, i
 	else
 	{
 		// DATA LINE: Process individual ROLLY measurement within existing round
-		
+
 		// Check if this measurement has all required parameters (point ID and angle)
 		// In simulation mode, angle values may not be required
 		bool hasAllParams = (tokens.size() > 1) && isNumber(tokens.at(1));
@@ -1471,17 +1432,16 @@ void TKeyROLLY::parse(const std::vector<std::string> &tokens, bool activeLine, i
 		// Get the INCL instrument with current settings and apply any overrides
 		// The INSTR keyword can override the default instrument, otherwise use default
 		// Throws exception if the specified instrument is not found
-		TInstrumentData::TINCL instrument = finstruments.getDevice(
-			finstruments.fINCL, opts.getParamS("INSTR", defaultTargetApplied));
+		TInstrumentData::TINCL instrument = finstruments.getDevice(finstruments.fINCL, opts.getParamS("INSTR", defaultTargetApplied));
 
 		// Apply instrument parameter overrides from the input line
 		// All parameters support unit conversion for user convenience
-		instrument.sigmaAngl = TAngle(opts.getParamRcc2rad("OBSE", instrument.sigmaAngl));           // Observation standard error (cc → rad)
-		instrument.sigmaPpm = TAngle(opts.getParamRurad2rad("PPM", instrument.sigmaPpm));            // Parts per million uncertainty (μrad → rad)
-		instrument.angleCorrectionValue = TAngle(opts.getParamRgon2rad("AC", instrument.angleCorrectionValue));           // Angle correction (gon → rad)
-		instrument.sigmaCorrectionValue = TAngle(opts.getParamRcc2rad("ACSE", instrument.sigmaCorrectionValue));           // Correction uncertainty (cc → rad)
-		instrument.refAngleCorrectionValue = TAngle(opts.getParamRgon2rad("RF", instrument.refAngleCorrectionValue));       // Reference correction (gon → rad)
-		instrument.refSigmaCorrectionValue = TAngle(opts.getParamRcc2rad("RFSE", instrument.refSigmaCorrectionValue));      // Reference uncertainty (cc → rad)
+		instrument.sigmaAngl = TAngle(opts.getParamRcc2rad("OBSE", instrument.sigmaAngl)); // Observation standard error (cc → rad)
+		instrument.sigmaPpm = TAngle(opts.getParamRurad2rad("PPM", instrument.sigmaPpm)); // Parts per million uncertainty (μrad → rad)
+		instrument.angleCorrectionValue = TAngle(opts.getParamRgon2rad("AC", instrument.angleCorrectionValue)); // Angle correction (gon → rad)
+		instrument.sigmaCorrectionValue = TAngle(opts.getParamRcc2rad("ACSE", instrument.sigmaCorrectionValue)); // Correction uncertainty (cc → rad)
+		instrument.refAngleCorrectionValue = TAngle(opts.getParamRgon2rad("RF", instrument.refAngleCorrectionValue)); // Reference correction (gon → rad)
+		instrument.refSigmaCorrectionValue = TAngle(opts.getParamRcc2rad("RFSE", instrument.refSigmaCorrectionValue)); // Reference uncertainty (cc → rad)
 
 		// Create ROLLY measurement object with target point and instrument settings
 		TROLLY rolly(stationPoint, instrument);
@@ -1501,9 +1461,10 @@ void TKeyROLLY::parse(const std::vector<std::string> &tokens, bool activeLine, i
 			rolly.setAngle(TAngle(std::stor(tokens.at(1)), TAngle::EUnits::kGons));
 
 		// Set measurement metadata and active status
-		rolly.line = line;                                                                           // Store line number for error reporting
-		rolly.setActive(proj.getCurrentNode().measurements.fROLLY.back().isActive() && activeLine);   // Active only if ROM is active
-		rolly.obsID = std::string(opts.getParamS("ID", rolly.obsID));                               // Set observation ID (optional)
+		rolly.line = line; // Store line number for error reporting
+		rolly.setActive(proj.getCurrentNode().measurements.fROLLY.back().isActive() && activeLine); // Active only if ROM is active
+		rolly.obsID = std::string(opts.getParamS("ID", rolly.obsID)); // Set observation ID (optional)
+		assignEOLCommentFromTokens(rolly.eolcomment, tokens);
 
 		// Add the completed measurement to the current measurement round
 		proj.getCurrentNode().measurements.fROLLY.back().measROLLY.emplace_back(rolly);
@@ -1591,6 +1552,7 @@ void TKeyECWS::parse(const std::vector<std::string> &tokens, bool activeLine, in
 		ecws.line = line;
 		ecws.setActive(ecwsROMLatest.isActive() && activeLine); // Active only if ROM active as well
 		ecws.obsID = std::string(opts.getParamS("ID", ecws.obsID));
+		assignEOLCommentFromTokens(ecws.eolcomment, tokens);
 
 		ecwsROMLatest.measECWS.emplace_back(ecws);
 	}
@@ -1685,6 +1647,7 @@ void TKeyECWI::parse(const std::vector<std::string> &tokens, bool activeLine, in
 		ecwi.obsID = std::string(opts.getParamS("ID", ecwi.obsID));
 
 		ecwi.setActive(ecwiROMLatest.isActive() && activeLine); // Active only if ROM active as well
+		assignEOLCommentFromTokens(ecwi.eolcomment, tokens);
 
 		ecwiROMLatest.measECWI.emplace_back(ecwi);
 	}

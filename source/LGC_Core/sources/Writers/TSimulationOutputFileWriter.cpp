@@ -41,6 +41,9 @@ void TSimulationOutputFileWriter::writeFileBegin()
 	// Limited just number of points and unknowns for points for now
 	this->initObsListNumber();
 
+	// Snapshot elapsed time so writeTitle() shows the computation time for the first iteration
+	TLGCApp::updateProcessingElapsedSeconds();
+
 	// write the header title of the results file
 	this->writeTitle();
 
@@ -77,6 +80,10 @@ void TSimulationOutputFileWriter::writeLastSimResult(TLGCData &project, int numb
 	{
 		frameWriter.writeFRAMEAll(itTree); // Write all the information (also the simulated observed values) for the last iteration
 	}
+
+	// write the adjustable sag elements at the end, consistent with the results file
+	if (fProjectData->getSags().numObjects() > 0)
+		frameWriter.writeSagAdjustable();
 }
 
 // Write the header for a given simulation
@@ -114,10 +121,12 @@ void TSimulationOutputFileWriter::writeSimTableDescription(const std::string &pr
 	// simulation summary
 	(*stream) << "RESUME APRES : " << i << " SIMULATIONS" << endl;
 
-	// write date and time
-	(*stream) << "#CALCUL DU " << TLGCApp::getStartProcessingTimestamp() << ". PROCESSING ELAPSED SECONDS " << TLGCApp::getProcessingElapsedSeconds() << endl
-			  << endl
-			  << endl;
+	TLGCApp::updateProcessingElapsedSeconds();
+	(*stream) << "#CALCUL DU " << TLGCApp::getStartProcessingTimestamp() << ". PROCESSING ELAPSED SECONDS ";
+	(*stream).writeDouble(0, 7, TLGCApp::getProcessingElapsedSeconds());
+	(*stream) << "\n"
+			  << "\n"
+			  << "\n";
 	// write title
 	(*stream) << projTitle << endl;
 	(*stream) << "*********************************************************************************************************************************** " << endl;

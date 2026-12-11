@@ -19,8 +19,8 @@ project(LGC)
 # Set version number and provide a header file with corresponding defines
 # /!\ IMPORTANT : Modify it in LGC_Core/LGCCore.cmake AS WELL !
 set (EXE_VERSION_MAJOR "2")
-set (EXE_VERSION_MINOR "10")
-set (EXE_VERSION_PATCH "0")
+set (EXE_VERSION_MINOR "11")
+set (EXE_VERSION_PATCH "1")
 
 #############################################################
 #
@@ -36,6 +36,9 @@ add_compile_definitions(USE_SERIALIZER=${USE_SERIALIZER})
 
 set(LIBRARIES_PATH "${CMAKE_SOURCE_DIR}/../lib")
 include(${LIBRARIES_PATH}/SUSoftCMakeCommon/CMakeLists.txt)
+
+# Enable -fPIC for all targets so static libs can be linked into the pyLGC shared library
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 # Versions files
 configure_file (
@@ -75,6 +78,7 @@ include_directories (
 	${SURVEYLIB_ROOT}/source/Tools/headers
 	${SURVEYLIB_ROOT}/source/Logs
 	${SURVEYLIB_ROOT}/source/LSAlgorithms/headers/AdjustableObjects
+	${SURVEYLIB_ROOT}/source/LSAlgorithms/headers/CalcAlternatives
 	${SURVEYLIB_ROOT}/source/LSAlgorithms/headers/CalcElements
 	${SURVEYLIB_ROOT}/source/LSAlgorithms/headers/CalcParams
 	${SURVEYLIB_ROOT}/source/ProjectFramework/headers/Converters
@@ -98,6 +102,9 @@ INCLUDE("${SURVEYLIB_ROOT}/source/SourceSurveyLib.cmake")
 # add subdirectories
 ADD_SUBDIRECTORY(LGC_Core)
 ADD_SUBDIRECTORY(LGC_Tests)
+
+# Python C API bindings (plain shared library — no Python or pybind11 needed to build)
+ADD_SUBDIRECTORY(pyLGC)
 
 # INSTALL for creation of the LGC2 installer
 add_executable(${PROJECT_NAME} ${PROJECT_SOURCE_DIR}/LGC_Core/sources/LGCProject/main.cpp)

@@ -48,6 +48,7 @@ bool TLSInputMatricesFiller::fillMatrices(TLGCData *projData, TLSInputMatrices *
 		fillOK &= fillParameterWeights(projData, matrices);
 		fillOK &= fillSlaveConstraints(projData, matrices);
 		fillOK &= fillPointGroupConstraints(projData, matrices);
+		fillOK &= fillSagConstraints(projData, matrices);
 
 		// Itteration through the nodes of the tree
 		for (TDataTreeIterator itTree = projData->getTree().begin(); itTree != projData->getTree().end(); itTree++)
@@ -136,6 +137,12 @@ bool TLSInputMatricesFiller::fillMatrices(TLGCData *projData, TLSInputMatrices *
 			// add the initialised PDOR
 			if (itTree.node->data->measurements.fPDOR.isInitialised())
 				addPDORContributions(itTree.node->data->measurements.fPDOR, matrices);
+		}
+
+		// Check the complete constraint matrix only after all input filling is finished.
+		if (matrices->hasDegenerateConstraints())
+		{
+			throw std::runtime_error("A constraint that does not depend on any variable was added.");
 		}
 	}
 	catch (std::exception const &excp)
@@ -697,7 +704,8 @@ void TLSInputMatricesFiller::addLevelStContributions(TLEVEL &levelSt, TLSInputMa
 		MatrixIndex eqIdx = itDLEV->getFirstEquationIndex();
 		MatrixIndex obsIdx = itDLEV->getFirstObservationIndex();
 
-		contributions = fCGenerator.getDLEVContrib(levelSt, *itDLEV); // Get the observation contribution
+		auto contribPair = fCGenerator.getDLEVContribCombined(levelSt, *itDLEV); // Get the observation contribution
+		contributions = contribPair.fDLEV;
 
 		// Update the sigma
 		itDLEV->target.sigmaCombinedDist = TLength(sqrt(contributions.fObsVariance));
@@ -746,10 +754,9 @@ void TLSInputMatricesFiller::addLevelStContributions(TLEVEL &levelSt, TLSInputMa
 		// In a case that optional DHOR measurement is done
 		if (itDLEV->dhor)
 		{ // i.e. !=nullptr
+			contributionsDHOR = contribPair.fDHOR;
 			MatrixIndex eqIdxHd = itDLEV->dhor->getFirstEquationIndex();
 			MatrixIndex obsIdxHd = itDLEV->dhor->getFirstObservationIndex();
-
-			contributionsDHOR = fCGenerator.getHorDistContrib(levelSt.fMeasuredPlane->getReferencePoint(), *itDLEV->dhor); // Get the observation contribution
 
 			// Update the sigma
 			itDLEV->dhor->target.sigmaCombinedDHor = TLength(sqrt(contributionsDHOR.fObsVariance));
@@ -761,6 +768,14 @@ void TLSInputMatricesFiller::addLevelStContributions(TLEVEL &levelSt, TLSInputMa
 			// Add reference point's contributions
 			if (!levelSt.fMeasuredPlane->getReferencePoint()->isFixed())
 				isProcessOK = isProcessOK && addPointContribution(*levelSt.fMeasuredPlane->getReferencePoint(), contributionsDHOR.fRefPtContrib, eqIdxHd, matrices);
+
+			// Adding contribution to a reference point distance
+			if (!levelSt.ihfix)
+				isProcessOK = isProcessOK && matrices->addFirstDgnMtrxElement(eqIdxHd, levelSt.fMeasuredPlane->getRefPtDistUnknIndex(), contributionsDHOR.fRefPtDistContrib);
+
+			// Adding collimation angle contribution (nonzero only in non-OLOC)
+			if (!levelSt.instrument.collAngleAdjustable->isFixed())
+				isProcessOK = isProcessOK && matrices->addFirstDgnMtrxElement(eqIdxHd, levelSt.instrument.collAngleAdjustable->getFirstUidx(), contributionsDHOR.fCollAngleContrib);
 
 			// Adding contributions of STATION transformation's parameters
 			for (auto itStaffTransform(contributionsDHOR.fStaffTransformContrib.begin()); itStaffTransform != contributionsDHOR.fStaffTransformContrib.end(); ++itStaffTransform)
@@ -1300,11 +1315,11 @@ void TLSInputMatricesFiller::addOBSXYZContributions(const std::list<TOBSXYZ> &ob
 
 /*
  * Common INCL Contributions Helper
- * 
+ *
  * Unified template function that handles both INCLY and ROLLY contributions to the
  * least squares input matrices. Eliminates code duplication by accepting the ROM
  * object, measurement list, and contribution getter function as template parameters.
- * 
+ *
  * @param rom: Round of Measurements object (TINCLYROM or TROLLYROM)
  * @param measurements: List of measurements (measINCLY or measROLLY)
  * @param getContrib: Function to get contributions (getINCLYContrib or getROLLYContrib)
@@ -1312,12 +1327,7 @@ void TLSInputMatricesFiller::addOBSXYZContributions(const std::list<TOBSXYZ> &ob
  * @param measurementType: String identifier for error messages ("Incly" or "Rolly")
  */
 template<typename TROM, typename TMeasList, typename TGetContrib>
-void TLSInputMatricesFiller::addINCLContributionsHelper(
-	TROM &rom,
-	TMeasList &measurements,
-	TGetContrib getContrib,
-	TLSInputMatrices *matrices,
-	const std::string &measurementType)
+void TLSInputMatricesFiller::addINCLContributionsHelper(TROM &rom, TMeasList &measurements, TGetContrib getContrib, TLSInputMatrices *matrices, const std::string &measurementType)
 {
 	bool isProcessOK = true;
 	MatrixIndex eqIdx = -1;
@@ -1365,12 +1375,12 @@ void TLSInputMatricesFiller::addINCLYContributions(TINCLYROM &inclyROM, TLSInput
 
 /*
  * ROLLY Contributions Matrix Filler
- * 
+ *
  * Integrates ROLLY inclinometer measurements into the least squares adjustment
  * system by populating the input design matrices with measurement contributions,
  * transformation parameters, and weight information. This function is a critical
  * component of the least squares calculation engine that processes ROLLY data.
- * 
+ *
  * The function performs the following operations for each ROLLY measurement:
  * - Retrieves observation contributions and transformation parameters
  * - Updates combined uncertainty (sigma) based on observation variance
@@ -1378,15 +1388,15 @@ void TLSInputMatricesFiller::addINCLYContributions(TINCLYROM &inclyROM, TLSInput
  * - Sets misclosure vector elements for residual calculations
  * - Populates weight matrix and its inverse for statistical weighting
  * - Validates matrix operations and error conditions
- * 
+ *
  * @param rollyROM: ROLLY Round of Measurements object containing all ROLLY
  *                   measurements, their parameters, and frame information
  * @param matrices: Pointer to the least squares input matrices that will be
  *                  populated with ROLLY measurement contributions
- * 
+ *
  * @throws std::runtime_error: When variance is zero/too small for weight matrix
  *                             or when matrix operations fail during processing
- * 
+ *
  * @note ROLLY measurements use the same contribution structure (INCLContrib) as
  *       INCLY measurements for consistency in the least squares system. The function
  *       processes each measurement individually, ensuring proper matrix indexing
@@ -2057,11 +2067,68 @@ bool TLSInputMatricesFiller::fillPointGroupConstraints(TLGCData *projData, TLSIn
 					}
 				}
 			}
-			// check if there is a constraint that does not depend on any parameter
-			// this can happen for example if a TX constraint was (manually) added but the only points defined are *VZ (they only vary in Z)
-			if (matrices->hasDegenerateConstraints())
+		}
+	}
+	catch (std::exception const &excp)
+	{
+		outputMessages << TFileLogger::e_logType::LOG_ERROR << excp.what();
+		fillOK = false;
+	}
+
+	return fillOK;
+}
+
+bool TLSInputMatricesFiller::fillSagConstraints(TLGCData *projData, TLSInputMatrices *matrices)
+{
+	bool fillOK = true;
+	auto &outputMessages(projData->getFileLogger());
+	try
+	{
+		// iterate over all sag pairs
+		for (const auto &sagPair : projData->getSagPointPairs())
+		{
+			int cIdx = sagPair.getFirstCIndex();
+			SagPairContrib contrib = fCGenerator.getSagPairContrib(sagPair, *projData);
+			for (int j = 0; j < sagPair.getConstraintDimension(); j++)
+				fillOK = fillOK && matrices->setCnstrMisclosureVectorElement(cIdx + j, contrib.constraintMisclosure(j));
+
+			const LGCAdjustablePoint &assocPt = projData->getPoints().getObject(sagPair.getAssocPoint());
+			const LGCAdjustablePoint &refPt = projData->getPoints().getObject(sagPair.getRefPoint());
+			const LGCAdjustableSag &sagAdjustable = sagPair.getSag();
+
+			for (int rowIdx = 0; rowIdx < sagPair.getConstraintDimension(); rowIdx++)
 			{
-				throw std::runtime_error("A constraint that does not depend on any variable was added.");
+				// wrt reference and associated point subframe coordinates
+				for (int colIdx = 0; colIdx < 3; colIdx++)
+				{
+					if (!refPt.isCoordinateFixed(colIdx))
+						fillOK = fillOK
+							&& matrices->addCnstrFirstDgnMtrxElement(cIdx + rowIdx, refPt.getCoordinateUnknIndex(colIdx), contrib.dConstraintdRefSub.contrib(rowIdx, colIdx));
+					if (!assocPt.isCoordinateFixed(colIdx))
+						fillOK = fillOK
+							&& matrices->addCnstrFirstDgnMtrxElement(cIdx + rowIdx, assocPt.getCoordinateUnknIndex(colIdx), contrib.dConstraintdAssocSub.contrib(rowIdx, colIdx));
+				}
+				// wrt sag parameters (ZS, ZC, XS, XC)
+				if (!sagAdjustable.getZSag().isFixed())
+					fillOK = fillOK && matrices->addCnstrFirstDgnMtrxElement(cIdx + rowIdx, sagAdjustable.getZSag().getFirstUidx(), contrib.dOffsetdZSag(rowIdx));
+				if (!sagAdjustable.getZCurv().isFixed())
+					fillOK = fillOK && matrices->addCnstrFirstDgnMtrxElement(cIdx + rowIdx, sagAdjustable.getZCurv().getFirstUidx(), contrib.dOffsetdZCurv(rowIdx));
+				if (!sagAdjustable.getXSag().isFixed())
+					fillOK = fillOK && matrices->addCnstrFirstDgnMtrxElement(cIdx + rowIdx, sagAdjustable.getXSag().getFirstUidx(), contrib.dOffsetdXSag(rowIdx));
+				if (!sagAdjustable.getXCurv().isFixed())
+					fillOK = fillOK && matrices->addCnstrFirstDgnMtrxElement(cIdx + rowIdx, sagAdjustable.getXCurv().getFirstUidx(), contrib.dOffsetdXCurv(rowIdx));
+			}
+			// frame transformation contributions
+			for (int rowIdx = 0; rowIdx < sagPair.getConstraintDimension(); rowIdx++)
+			{
+				auto addTransformationContributionVector = [&](auto &contributions) {
+					for (auto &frameContribPair : contributions)
+					{
+						fillOK = fillOK && addConstraintTransformationContribution(frameContribPair.first, frameContribPair.second.getContrib(rowIdx), cIdx + rowIdx, matrices);
+					}
+				};
+				addTransformationContributionVector(contrib.dConstraintdRefHelmert);
+				addTransformationContributionVector(contrib.dConstraintdAssocHelmert);
 			}
 		}
 	}

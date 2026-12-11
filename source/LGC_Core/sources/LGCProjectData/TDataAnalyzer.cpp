@@ -6,12 +6,16 @@
 
 #include <bitset>
 
+#include <Eigen/Dense>
+
 #include <Logger.hpp>
 #include <TLGCData.h>
 #include <TPointTransformer.h>
+#include <TRotation.h>
+#include <TRotationMatrix.h>
 
+#include "BestFitRotationFns.h"
 #include "TAllfixedParamGenerator.h"
-#include "TDist.h"
 #include "TLOR2LOR.h"
 #include "TLSConsistencyCheck.h"
 #include "TLSInputMatrices.h"
@@ -23,6 +27,29 @@ TDataAnalyzer::TDataAnalyzer(TLGCData &dat) : fData(dat), fStandDevUsed(false)
 {
 }
 
+template<typename TMeas>
+void TDataAnalyzer::assignObsIndex(TMeas &meas)
+{
+	meas.setFirstObservationIndex(fData.fUEOIndices.OIndex);
+	for (int i = 0; i < meas.getObsDim(); ++i)
+		fData.fObsIndexToLineNumber[fData.fUEOIndices.OIndex + i] = meas.line;
+	fData.fUEOIndices.OIndex += meas.getObsDim();
+}
+
+template<typename TMeas>
+void TDataAnalyzer::assignEqIndex(TMeas &meas)
+{
+	meas.setFirstEquationIndex(fData.fUEOIndices.EIndex);
+	fData.fUEOIndices.EIndex += meas.getEqDim();
+}
+
+template<typename TMeas>
+void TDataAnalyzer::assignEOIndex(TMeas &meas)
+{
+	assignEqIndex(meas);
+	assignObsIndex(meas);
+}
+
 bool TDataAnalyzer::dataConsistent()
 {
 	bool consistent = true;
@@ -31,12 +58,13 @@ bool TDataAnalyzer::dataConsistent()
 	const TDataTree &fTree = fData.getTree();
 	TPointTransformer fPointTransfo(&fTree, fData.getConfig().referential);
 
-//  	// Clean the data:
-//  	if (!cleanDeactivated())
-//  	{
-//  		outputMessages << TFileLogger::e_logType::LOG_ERROR << "Problem with data consistency because of deactivated lines.";
-//  		return false;
-//  	}
+	// NB: cleanDeactivated() disabled (bigFileVersion): it becomes too slow for huge files.
+// 	// Clean the data:
+// 	if (!cleanDeactivated())
+// 	{
+// 		outputMessages << TFileLogger::e_logType::LOG_ERROR << "Problem with data consistency because of deactivated lines.";
+// 		return false;
+// 	}
 
 	// Update the static variables set by some options:
 	LGCAdjustablePoint::setAllFixedParam(fData.getConfig().allfixed.isActive());
@@ -71,6 +99,9 @@ bool TDataAnalyzer::dataConsistent()
 
 	// checking parameter related data, assigning parameter indices
 	consistent = consistent && checkParameters();
+
+	// checking adjustable sag constraints (assigns constraint indices to sag point pairs)
+	consistent = consistent && checkSagConnections();
 
 	// checking different config options
 	consistent = consistent && checkConfigOptions();
@@ -410,18 +441,24 @@ bool TDataAnalyzer::checkParameters()
 			lastUidx = frame.getLastUidx() + 1;
 		}
 
-		// only ANGL, ZEND and DIST are allowed in a subframe for a total station
-		if (!it.node->data.get()->isROOTNode())
+		// Restrictions on the allowed measurement types:
+		//   - in a subframe, a TSTN may only carry ANGL, ZEND and DIST;
+		//   - a ROT3D station may only carry PLR3D, since rotX/rotY do not enter the
+		//     ANGL/ZEND/DIST/DHOR/ECTH/ECDIR contributions
+		const bool isSubframe = !it.node->data.get()->isROOTNode();
+		for (auto &tstn : it.node->data.get()->measurements.fTSTN)
 		{
-			for (auto &tstn : it.node->data.get()->measurements.fTSTN)
+			for (auto &rom : tstn->roms)
 			{
-				for (auto &rom : tstn->roms)
+				if (isSubframe && (!rom->measDHOR.empty() || !rom->measPLR3D.empty() || !rom->measECTH.empty() || !rom->measECDIR.empty()))
 				{
-					if (!rom->measDHOR.empty() || !rom->measPLR3D.empty() || !rom->measECTH.empty() || !rom->measECDIR.empty())
-					{
-						outputMessages << TFileLogger::e_logType::LOG_ERROR << "Only ANGL, ZEND and DIST are allowed in a subframe.";
-						return false;
-					}
+					outputMessages << TFileLogger::e_logType::LOG_ERROR << "Only ANGL, ZEND and DIST are allowed in a subframe.";
+					return false;
+				}
+				if (tstn->rot3D && rom->hasNonPLR3DMeasurements())
+				{
+					outputMessages << TFileLogger::e_logType::LOG_ERROR << "ROT3D station " + tstn->instrumentPos->getName() + " supports only PLR3D measurements.";
+					return false;
 				}
 			}
 		}
@@ -455,11 +492,11 @@ bool TDataAnalyzer::checkParameters()
 
 					// The referencePoint is in XYZ, it should be transformed in the correct referential before inserted in the dataset to profit from all the pre-processing steps.
 					auto stationPoint = TPositionVector(referencePoint[0], referencePoint[1], referencePoint[2], TCoordSysFactory::ECoordSys::k3DCartesian);
-					fPointTransfo.transformCCS22DH(stationPoint);
+					TXYH2CCS::CCS2XYH(stationPoint, fPointTransfo.getGeoid());
 
 					// The Adjustable Point automated creation should be a POIN if IHFIX, otherwise should be a VXY
-					LGCAdjustablePoint fRefPt = LGCAdjustablePoint(
-						stationPoint, false, false, !itLEVEL->ihfix, "DLEV_line" + std::to_string(itLEVEL->line), fData.getConfig().referential, fTree.begin());
+					LGCAdjustablePoint fRefPt = LGCAdjustablePoint(stationPoint, false, false, !itLEVEL->ihfix, "DLEV_line" + std::to_string(itLEVEL->line),
+						fData.getConfig().referential, fData.getConfig().geoid, fTree.begin());
 
 					// Add the line number of the DLEV for this point.
 					fRefPt.line = itLEVEL->line;
@@ -510,7 +547,7 @@ bool TDataAnalyzer::checkParameters()
 				/*Fixed reference point for the ECHO measurement*/
 				std::shared_ptr<LGCAdjustablePoint> refPoint = std::make_shared<LGCAdjustablePoint>(
 					TPositionVector(referencePoint[0], referencePoint[1], referencePoint[2], TCoordSysFactory::ECoordSys::k3DCartesian), true, true, true,
-					"ECHO_line" + std::to_string(itECHO->line), fData.getConfig().referential, fTree.begin());
+					"ECHO_line" + std::to_string(itECHO->line), fData.getConfig().referential, fData.getConfig().geoid, fTree.begin());
 				itECHO->fReferencePoint = refPoint;
 
 				/*Calculation of the initial approximation value for the theta angle of the plane.*/
@@ -568,12 +605,7 @@ bool TDataAnalyzer::checkParameters()
 
 					if (refFrame != TRefSystemFactory::ERefFrame::kLocalRefFrame)
 					{
-						if (fPointTransfo.getRefFrame() == TRefSystemFactory::ERefFrame::kCernXYHg00Machine)
-							TXYH2CCS::CCS2XYHg2000Machine(stationPos);
-						else if (fPointTransfo.getRefFrame() == TRefSystemFactory::ERefFrame::kCernXYHg85Machine)
-							TXYH2CCS::CCS2XYHg1985Machine(stationPos);
-						else
-							TXYH2CCS::CCS2XYHs(stationPos);
+						TXYH2CCS::CCS2XYH(stationPos, fPointTransfo.getGeoid());
 						referencelength += stationPos.getH().getMetresValue();
 					}
 					else
@@ -633,7 +665,7 @@ bool TDataAnalyzer::checkParameters()
 			TAdjustableAngle adjSlope(TAngle(slopeLineVectorAngle), false, name + "_SLOPE");
 			itECWI.fWireSlope = &fData.getAngles().addObject(adjSlope);
 		}
-		// cleanDeactivated();
+		// cleanDeactivated(); // disabled (bigFileVersion): too slow for huge files
 
 		// If Reference point was not provided to a ECVE measurement, adjustable line which is measured needs to be initialized
 		for (auto itECVE(it.node->data.get()->measurements.fECVE.begin()); itECVE != it.node->data.get()->measurements.fECVE.end(); ++itECVE)
@@ -660,7 +692,7 @@ bool TDataAnalyzer::checkParameters()
 
 					itECVE->fPtLine = &fData.getPoints().addObject(
 						LGCAdjustablePoint(TPositionVector(referencePoint[0], referencePoint[1], referencePoint[2], TCoordSysFactory::ECoordSys::k3DCartesian), false,
-							false, true, "ECVE_line" + std::to_string(itECVE->line), fData.getConfig().referential, fTree.begin()));
+							false, true, "ECVE_line" + std::to_string(itECVE->line), fData.getConfig().referential, fData.getConfig().geoid, fTree.begin()));
 				}
 				else
 					outputMessages << TFileLogger::e_logType::LOG_WARNING << "ECVE group of measurements defined, using *ECVE keyword, but no measurement found.";
@@ -765,10 +797,55 @@ bool TDataAnalyzer::checkParameters()
 		}
 	}
 
+	// Run through list of adjustable sag elements
+	for (auto &sagElement : fData.getSags())
+	{
+		if (!sagElement.isInitialized())
+		{
+			outputMessages << TFileLogger::e_logType::LOG_ERROR << "Sag element: " + sagElement.getName() + " is not initialized!";
+			return false;
+		}
+
+		if (!fData.doesFrameExist(sagElement.getBaseFrame()))
+		{
+			outputMessages << TFileLogger::e_logType::LOG_ERROR << "Sag element " + sagElement.getName() + " refers to undefined base frame " + sagElement.getBaseFrame() + ".";
+			return false;
+		}
+		if (!sagElement.isFixed())
+		{
+			sagElement.setFirstUidx(lastUidx);
+			lastUidx += sagElement.getNumUnkn();
+		}
+	}
+
 	// Save total number of unknowns
 	fData.fUEOIndices.UIndex = lastUidx;
 
 	return true;
+}
+
+bool TDataAnalyzer::checkSagConnections()
+{
+	auto &outputMessages(fData.getFileLogger());
+	int lastCidx = fData.fUEOIndices.CIndex;
+	bool result = true;
+	for (auto &sagConnection : fData.getSagPointPairs())
+	{
+		if (!fData.getPoints().doesObjectExist(sagConnection.getRefPoint()))
+		{
+			outputMessages << TFileLogger::e_logType::LOG_ERROR << "Sag Connection reference point " + sagConnection.getRefPoint() + " is not defined.";
+			result = false;
+		}
+		if (!fData.getPoints().doesObjectExist(sagConnection.getAssocPoint()))
+		{
+			outputMessages << TFileLogger::e_logType::LOG_ERROR << "Sag Connection associated point " + sagConnection.getAssocPoint() + " is not defined.";
+			result = false;
+		}
+		sagConnection.setFirstCIndex(lastCidx);
+		lastCidx += sagConnection.getConstraintDimension();
+	}
+	fData.fUEOIndices.CIndex = lastCidx;
+	return result;
 }
 
 bool TDataAnalyzer::checkConfigOptions()
@@ -1021,11 +1098,7 @@ void TDataAnalyzer::assignEOIndices()
 					if (!fData.isLGCv1())
 						plr.target.distCorrectionAdjustable = getPolarTgtDistCorrAdj(tstn->instrument.ID, plr.target.ID);
 
-					// set indices of LS matrices, PLR3D introduces 3 equations and 3 observations
-					plr.setFirstEquationIndex(fData.fUEOIndices.EIndex);
-					plr.setFirstObservationIndex(fData.fUEOIndices.OIndex);
-					fData.fUEOIndices.EIndex += 3;
-					fData.fUEOIndices.OIndex += 3;
+					assignEOIndex(plr);
 					fData.addToMeasurementNum(TMeasurementsGlobal::kPLR3D);
 				}
 
@@ -1036,9 +1109,7 @@ void TDataAnalyzer::assignEOIndices()
 					if (!fData.isLGCv1())
 						angl.target.distCorrectionAdjustable = getPolarTgtDistCorrAdj(tstn->instrument.ID, angl.target.ID);
 
-					// set indices of LS matrices, ANGL introduces 1 equation and 1 observation
-					angl.setFirstEquationIndex(fData.fUEOIndices.EIndex++);
-					angl.setFirstObservationIndex(fData.fUEOIndices.OIndex++);
+					assignEOIndex(angl);
 					fData.addToMeasurementNum(TMeasurementsGlobal::kANGL);
 				}
 
@@ -1049,9 +1120,7 @@ void TDataAnalyzer::assignEOIndices()
 					if (!fData.isLGCv1())
 						zend.target.distCorrectionAdjustable = getPolarTgtDistCorrAdj(tstn->instrument.ID, zend.target.ID);
 
-					// set indices of LS matrices, ZEND introduces 1 equation and 1 observation
-					zend.setFirstEquationIndex(fData.fUEOIndices.EIndex++);
-					zend.setFirstObservationIndex(fData.fUEOIndices.OIndex++);
+					assignEOIndex(zend);
 					fData.addToMeasurementNum(TMeasurementsGlobal::kZEND);
 				}
 
@@ -1062,9 +1131,7 @@ void TDataAnalyzer::assignEOIndices()
 					if (!fData.isLGCv1())
 						dist.target.distCorrectionAdjustable = getPolarTgtDistCorrAdj(tstn->instrument.ID, dist.target.ID);
 
-					// set indices of LS matrices, DIST introduces 1 equation and 1 observation
-					dist.setFirstEquationIndex(fData.fUEOIndices.EIndex++);
-					dist.setFirstObservationIndex(fData.fUEOIndices.OIndex++);
+					assignEOIndex(dist);
 					fData.addToMeasurementNum(TMeasurementsGlobal::kDIST);
 				}
 
@@ -1075,27 +1142,21 @@ void TDataAnalyzer::assignEOIndices()
 					if (!fData.isLGCv1())
 						dhor.target.distCorrectionAdjustable = getPolarTgtDistCorrAdj(tstn->instrument.ID, dhor.target.ID);
 
-					// set indices of LS matrices, DHOR introduces 1 equation and 1 observation
-					dhor.setFirstEquationIndex(fData.fUEOIndices.EIndex++);
-					dhor.setFirstObservationIndex(fData.fUEOIndices.OIndex++);
+					assignEOIndex(dhor);
 					fData.addToMeasurementNum(TMeasurementsGlobal::kDHOR);
 				}
 
 				// ECTH
 				for (auto &ecth : rom->measECTH)
 				{
-					// set indices of LS matrices, ECTH introduces 1 equation and 1 observation
-					ecth.setFirstEquationIndex(fData.fUEOIndices.EIndex++);
-					ecth.setFirstObservationIndex(fData.fUEOIndices.OIndex++);
+					assignEOIndex(ecth);
 					fData.addToMeasurementNum(TMeasurementsGlobal::kECTH);
 				}
 
 				// ECDIR
 				for (auto &ecdir : rom->measECDIR)
 				{
-					// set indices of LS matrices, ECDIR introduces 1 equation and 1 observation
-					ecdir.setFirstEquationIndex(fData.fUEOIndices.EIndex++);
-					ecdir.setFirstObservationIndex(fData.fUEOIndices.OIndex++);
+					assignEOIndex(ecdir);
 					fData.addToMeasurementNum(TMeasurementsGlobal::kECDIR);
 				}
 			}
@@ -1107,22 +1168,14 @@ void TDataAnalyzer::assignEOIndices()
 			// UVD
 			for (auto &uvd : cam.measUVD)
 			{
-				// set indices of LS matrices, UVD introduces 3 equations and 3 observations
-				uvd.setFirstEquationIndex(fData.fUEOIndices.EIndex);
-				uvd.setFirstObservationIndex(fData.fUEOIndices.OIndex);
-				fData.fUEOIndices.EIndex += 3;
-				fData.fUEOIndices.OIndex += 3;
+				assignEOIndex(uvd);
 				fData.addToMeasurementNum(TMeasurementsGlobal::kUVD);
 			}
 
 			// UVEC
 			for (auto &uvec : cam.measUVEC)
 			{
-				// set indices of LS matrices, UVEC introduces 2 equations and 2 observations
-				uvec.setFirstEquationIndex(fData.fUEOIndices.EIndex);
-				uvec.setFirstObservationIndex(fData.fUEOIndices.OIndex);
-				fData.fUEOIndices.EIndex += 2;
-				fData.fUEOIndices.OIndex += 2;
+				assignEOIndex(uvec);
 				fData.addToMeasurementNum(TMeasurementsGlobal::kUVEC);
 			}
 		}
@@ -1135,9 +1188,7 @@ void TDataAnalyzer::assignEOIndices()
 				if (!fData.isLGCv1())
 					dspt.target.distCorrectionAdjustable = getEdmTgtDistCorrAdj(edm.instrument.ID, dspt.target.ID);
 
-				// set indices of LS matrices, DSPT introduces 1 equation and 1 observation
-				dspt.setFirstEquationIndex(fData.fUEOIndices.EIndex++);
-				dspt.setFirstObservationIndex(fData.fUEOIndices.OIndex++);
+				assignEOIndex(dspt);
 				fData.addToMeasurementNum(TMeasurementsGlobal::kDSPT);
 			}
 
@@ -1153,16 +1204,13 @@ void TDataAnalyzer::assignEOIndices()
 
 			for (auto &dlev : level.measDLEV)
 			{
-				// set indices of LS matrices, DLEV introduces 1 equation and 1 observation
-				dlev.setFirstEquationIndex(fData.fUEOIndices.EIndex++);
-				dlev.setFirstObservationIndex(fData.fUEOIndices.OIndex++);
+				assignEOIndex(dlev);
 				fData.addToMeasurementNum(TMeasurementsGlobal::kDLEV);
 
 				// DLEV::DHOR
 				if (dlev.dhor)
 				{
-					dlev.dhor->setFirstEquationIndex(fData.fUEOIndices.EIndex++);
-					dlev.dhor->setFirstObservationIndex(fData.fUEOIndices.OIndex++);
+					assignEOIndex(*dlev.dhor);
 					fData.addToMeasurementNum(TMeasurementsGlobal::kDLEVDHOR);
 					// If DHOR exists, tell the station and increment the number of DHOR
 					level.hasDHOR = true;
@@ -1174,9 +1222,7 @@ void TDataAnalyzer::assignEOIndices()
 		// DVER
 		for (auto &dver : measurements.fDVER)
 		{
-			// set indices of LS matrices, DVER introduces 1 equation and 1 observation
-			dver.setFirstEquationIndex(fData.fUEOIndices.EIndex++);
-			dver.setFirstObservationIndex(fData.fUEOIndices.OIndex++);
+			assignEOIndex(dver);
 			fData.addToMeasurementNum(TMeasurementsGlobal::kDVER);
 		}
 
@@ -1188,9 +1234,7 @@ void TDataAnalyzer::assignEOIndices()
 				if (!fData.isLGCv1())
 					orie.target.distCorrectionAdjustable = getPolarTgtDistCorrAdj(orierom.instrument.ID, orie.target.ID);
 
-				// set indices of LS matrices, ORIE introduces 1 equation and 1 observation
-				orie.setFirstEquationIndex(fData.fUEOIndices.EIndex++);
-				orie.setFirstObservationIndex(fData.fUEOIndices.OIndex++);
+				assignEOIndex(orie);
 				fData.addToMeasurementNum(TMeasurementsGlobal::kORIE);
 			}
 
@@ -1198,9 +1242,7 @@ void TDataAnalyzer::assignEOIndices()
 		for (auto &echorom : measurements.fECHO)
 			for (auto &echo : echorom.measECHO)
 			{
-				// set indices of LS matrices, ECHO introduces 1 equation and 1 observation
-				echo.setFirstEquationIndex(fData.fUEOIndices.EIndex++);
-				echo.setFirstObservationIndex(fData.fUEOIndices.OIndex++);
+				assignEOIndex(echo);
 				fData.addToMeasurementNum(TMeasurementsGlobal::kECHO);
 			}
 
@@ -1208,9 +1250,7 @@ void TDataAnalyzer::assignEOIndices()
 		for (auto &ecverom : measurements.fECVE)
 			for (auto &ecve : ecverom.measECVE)
 			{
-				// set indices of LS matrices, ECVE introduces 1 equation and 1 observation
-				ecve.setFirstEquationIndex(fData.fUEOIndices.EIndex++);
-				ecve.setFirstObservationIndex(fData.fUEOIndices.OIndex++);
+				assignEOIndex(ecve);
 				fData.addToMeasurementNum(TMeasurementsGlobal::kECVE);
 			}
 
@@ -1218,29 +1258,21 @@ void TDataAnalyzer::assignEOIndices()
 		for (auto &ecsprom : measurements.fECSP)
 			for (auto &ecsp : ecsprom.measECSP)
 			{
-				// set indices of LS matrices, ECSP introduces 1 equation and 1 observation
-				ecsp.setFirstEquationIndex(fData.fUEOIndices.EIndex++);
-				ecsp.setFirstObservationIndex(fData.fUEOIndices.OIndex++);
+				assignEOIndex(ecsp);
 				fData.addToMeasurementNum(TMeasurementsGlobal::kECSP);
 			}
 
 		// RADI
 		for (auto &radi : measurements.fRADI)
 		{
-			// set indices of LS matrices, RADI introduces 1 equation and 1 observation
-			radi.setFirstEquationIndex(fData.fUEOIndices.EIndex++);
-			radi.setFirstObservationIndex(fData.fUEOIndices.OIndex++);
+			assignEOIndex(radi);
 			fData.addToMeasurementNum(TMeasurementsGlobal::kRADI);
 		}
 
 		// OBSXYZ
 		for (auto &obsxyz : measurements.fOBSXYZ)
 		{
-			// set indices of LS matrices, OBSXYZ introduxes 3 equations and 3 observations
-			obsxyz.setFirstEquationIndex(fData.fUEOIndices.EIndex);
-			obsxyz.setFirstObservationIndex(fData.fUEOIndices.OIndex);
-			fData.fUEOIndices.EIndex += 3;
-			fData.fUEOIndices.OIndex += 3;
+			assignEOIndex(obsxyz);
 			fData.addToMeasurementNum(TMeasurementsGlobal::kOBSXYZ);
 		}
 
@@ -1248,9 +1280,7 @@ void TDataAnalyzer::assignEOIndices()
 		for (auto &inclyrom : measurements.fINCLY)
 			for (auto &incly : inclyrom.measINCLY)
 			{
-				// set indices of LS matrices, ECHO introduces 1 equation and 1 observation
-				incly.setFirstEquationIndex(fData.fUEOIndices.EIndex++);
-				incly.setFirstObservationIndex(fData.fUEOIndices.OIndex++);
+				assignEOIndex(incly);
 				fData.addToMeasurementNum(TMeasurementsGlobal::kINCLY);
 			}
 
@@ -1258,9 +1288,7 @@ void TDataAnalyzer::assignEOIndices()
 		for (auto &rollyrom : measurements.fROLLY)
 			for (auto &rolly : rollyrom.measROLLY)
 			{
-				// set indices of LS matrices, ROLLY introduces 1 equation and 1 observation
-				rolly.setFirstEquationIndex(fData.fUEOIndices.EIndex++);
-				rolly.setFirstObservationIndex(fData.fUEOIndices.OIndex++);
+				assignEOIndex(rolly);
 				fData.addToMeasurementNum(TMeasurementsGlobal::kROLLY);
 			}
 
@@ -1268,9 +1296,7 @@ void TDataAnalyzer::assignEOIndices()
 		for (auto &ecwsrom : measurements.fECWS)
 			for (auto &ecws : ecwsrom.measECWS)
 			{
-				// set indices of LS matrices, ECWS introduces 1 equation and 1 observation
-				ecws.setFirstEquationIndex(fData.fUEOIndices.EIndex++);
-				ecws.setFirstObservationIndex(fData.fUEOIndices.OIndex++);
+				assignEOIndex(ecws);
 				fData.addToMeasurementNum(TMeasurementsGlobal::kECWS);
 			}
 
@@ -1279,11 +1305,7 @@ void TDataAnalyzer::assignEOIndices()
 		{
 			for (auto &ecwi : ecwirom.measECWI)
 			{
-				// set indices of LS matrices, ECWI introduces 2 equations and 2 observations
-				ecwi.setFirstEquationIndex(fData.fUEOIndices.EIndex);
-				ecwi.setFirstObservationIndex(fData.fUEOIndices.OIndex);
-				fData.fUEOIndices.EIndex += 2;
-				fData.fUEOIndices.OIndex += 2;
+				assignEOIndex(ecwi);
 				fData.addToMeasurementNum(TMeasurementsGlobal::kECWI);
 			}
 		}
@@ -1298,7 +1320,11 @@ void TDataAnalyzer::assignEOIndices()
 			int nObservations = ptSigma.fRelObsIdx.size();
 			int nConstraints = ptSigma.fRelCIdx.size();
 			if (nObservations > 0)
+			{
 				ptSigma.firstObsIdx = fData.fUEOIndices.OIndex;
+				for (int i = 0; i < nObservations; ++i)
+					fData.fObsIndexToLineNumber[ptSigma.firstObsIdx + i] = pt.line;
+			}
 			if (nConstraints > 0)
 				ptSigma.firstCIdx = fData.fUEOIndices.CIndex;
 			fData.fUEOIndices.OIndex += nObservations;
@@ -1367,11 +1393,8 @@ void TDataAnalyzer::checkPDOR(TFileLogger &fileLog, bool dataConsistent)
 		// initialize pdor measurement function
 		auto initialize = [&](TPdorObs &pdor_meas) {
 			pdor_meas.Initialise(*cala, oriPt, pdor.fgis, pdor.hasBearing);
-			pdor_meas.setFirstEquationIndex(fData.fUEOIndices.EIndex);
-			pdor_meas.setFirstObservationIndex(fData.fUEOIndices.OIndex);
 			pdor_meas.line = pdor.line;
-			fData.fUEOIndices.EIndex++;
-			fData.fUEOIndices.OIndex++;
+			assignEOIndex(pdor_meas);
 			fData.addToMeasurementNum(TMeasurementsGlobal::kPDOR);
 		};
 
@@ -1385,72 +1408,112 @@ void TDataAnalyzer::checkPDOR(TFileLogger &fileLog, bool dataConsistent)
 	}
 }
 
-void TDataAnalyzer::predetermineV0()
+// Seed a ROT3D station's full orientation (V0 about Z, plus rotX/rotY) from the PLR3D
+// direction pairs via a best-fit (Kabsch) rotation. ROT3D + non-PLR3D is rejected
+// upstream, so only PLR3D contributes here.
+static void seedRot3DOrientation(const std::shared_ptr<TTSTN> &tstn, const std::shared_ptr<TTSTN::TROM> &rom, const TLOR2LOR &stLor2RootTrafo, TPointTransformer &pointTransfo)
 {
-	// Define a lambda function to compute the bearing from a Target to a Station
-	auto computeBearing = [&](TPositionVector target, TPositionVector station, const TLOR2LOR &tgLor2StTrafo, const TLOR2LOR &stLor2RootTrafo) -> TAngle {
-		// Transform the target position to the root frame
-		tgLor2StTrafo.transform(target);
+	TPositionVector stnPos = tstn->instrumentPos->getEstimatedValue();
+	stLor2RootTrafo.transform(stnPos);
+
+	std::vector<Eigen::Vector3d> dInst, dRoot;
+	dInst.reserve(rom->measPLR3D.size());
+	dRoot.reserve(rom->measPLR3D.size());
+
+	// Skip targets too close to the station to normalize the baseline direction safely.
+	constexpr TReal minBaselineMetres = 1e-9;
+
+	for (const TPLR3D &plr : rom->measPLR3D)
+	{
+		TPositionVector tgt = plr.targetPos->getEstimatedValue();
+		const TLOR2LOR &tgLor2RootTrafo = pointTransfo.getLORTransformation(plr.targetPos->getFrameTreePosition(), pointTransfo.getTree()->begin());
+		tgLor2RootTrafo.transform(tgt);
+		TFreeVector d = tgt - stnPos;
+		TReal n = d.length().getMetresValue();
+		if (n < minBaselineMetres)
+			continue;
+		dRoot.emplace_back(d.toRealVector() / n);
+		TReal Hz = plr.getAngle(EPLR3DAngles::kANGL).getRadiansValue();
+		TReal Vz = plr.getAngle(EPLR3DAngles::kZEND).getRadiansValue();
+		TReal sV = sinq(Vz), cV = cosq(Vz);
+		dInst.emplace_back(sV * sinq(Hz), sV * cosq(Hz), cV);
+	}
+
+	const TReal acstR = rom->acst.getRadiansValue();
+
+	bool ok = false;
+	TRotation rot = makeBestFitRotation(dRoot, dInst, ok);
+	if (ok)
+	{
+		Angles ang = rot.getAngles(TRotationMatrix::kRzyx);
+		rom->v0->setValue(rom->v0->getFirstUidx(), ang.kappa.getRadiansValue() - acstR);
+		if (tstn->rotX == nullptr || tstn->rotY == nullptr)
+			throw std::runtime_error("ROT3D station " + tstn->instrumentPos->getName() + ": rotX/rotY null during pre-init.");
+		tstn->rotX->setValue(tstn->rotX->getFirstUidx(), ang.omega.getRadiansValue());
+		tstn->rotY->setValue(tstn->rotY->getFirstUidx(), ang.phi.getRadiansValue());
+	}
+	else if (!dInst.empty())
+	{
+		// Underdetermined geometry: fall back to a single-bearing V0 seed.
+		TReal bearing = atan2q(dRoot.at(0)(0), dRoot.at(0)(1));
+		TReal hz = atan2q(dInst.at(0)(0), dInst.at(0)(1));
+		rom->v0->setValue(rom->v0->getFirstUidx(), bearing - acstR - hz);
+	}
+}
+
+// Seed a standard (non-ROT3D) station's V0 as the circular mean of the per-observation
+// bearings derived from its ANGL and PLR3D readings.
+static void seedV0FromBearings(const std::shared_ptr<TTSTN> &tstn, const std::shared_ptr<TTSTN::TROM> &rom, const TLOR2LOR &stLor2RootTrafo, TPointTransformer &pointTransfo)
+{
+	// bearing from a target to the station, both expressed in the root frame
+	auto computeBearing = [&](TPositionVector target, TPositionVector station, const TLOR2LOR &tgLor2RootTrafo) -> TAngle {
+		tgLor2RootTrafo.transform(target);
 		stLor2RootTrafo.transform(station);
-
-		TReal xSt = station.getX().getMetresValue();
-		TReal ySt = station.getY().getMetresValue();
-		TReal xTg = target.getX().getMetresValue();
-		TReal yTg = target.getY().getMetresValue();
-
-		// Compute and return Bearing
-		return TAngle::aTan2((xTg - xSt), (yTg - ySt));
+		TFreeVector d = target - station;
+		return TAngle::aTan2(d.getX().getMetresValue(), d.getY().getMetresValue());
 	};
 
-	if (fData.getMeasurementDimension(TMeasurementsGlobal::EMeasurementType::kANGL) == 0 && fData.getMeasurementDimension(TMeasurementsGlobal::EMeasurementType::kPLR3D) == 0)
+	std::vector<TAngle> anglesVector;
+	anglesVector.reserve(rom->measANGL.size() + rom->measPLR3D.size());
+
+	for (const TANGL &itANGL : rom->measANGL)
 	{
-		return; // No measurements to process
+		const TLOR2LOR &tgLor2RootTrafo = pointTransfo.getLORTransformation(itANGL.targetPos->getFrameTreePosition(), pointTransfo.getTree()->begin());
+		anglesVector.emplace_back(computeBearing(itANGL.targetPos->getEstimatedValue(), tstn->instrumentPos->getEstimatedValue(), tgLor2RootTrafo) - rom->acst - itANGL.getAngle());
 	}
+
+	for (const TPLR3D &itPLR3D : rom->measPLR3D)
+	{
+		const TLOR2LOR &tgLor2RootTrafo = pointTransfo.getLORTransformation(itPLR3D.targetPos->getFrameTreePosition(), pointTransfo.getTree()->begin());
+		anglesVector.emplace_back(computeBearing(itPLR3D.targetPos->getEstimatedValue(), tstn->instrumentPos->getEstimatedValue(), tgLor2RootTrafo) - rom->acst
+			- itPLR3D.getAngle(EPLR3DAngles::kANGL));
+	}
+
+	rom->v0->setValue(rom->v0->getFirstUidx(), TAngle::average(anglesVector).getRadiansValue());
+}
+
+void TDataAnalyzer::predetermineV0()
+{
+	if (fData.getMeasurementDimension(TMeasurementsGlobal::EMeasurementType::kANGL) == 0 && fData.getMeasurementDimension(TMeasurementsGlobal::EMeasurementType::kPLR3D) == 0)
+		return;
 
 	const TDataTree &fTree = fData.getTree();
 	TPointTransformer fPointTransfo(&fTree, fData.getConfig().referential);
 
-	// V0 can only a free parameter in the root frame
+	// V0 can only be a free parameter in the root frame
 	for (const auto &tstn : fTree.begin().node->data.get()->measurements.fTSTN)
 	{
-		const TLOR2LOR &stLor2RootTrafo = fPointTransfo.getLORTransformation(
-			tstn->instrumentPos->getFrameTreePosition(), fPointTransfo.getTree()->begin()); // Get transformation from "Station lor" to "ROOT"
+		const TLOR2LOR &stLor2RootTrafo = fPointTransfo.getLORTransformation(tstn->instrumentPos->getFrameTreePosition(), fPointTransfo.getTree()->begin());
 
-		// Calculated V0 value per Rom: a TSTN can only have one rom
 		for (const auto &itrom : tstn->roms)
 		{
-			if (itrom->measANGL.size() + itrom->measPLR3D.size() != 0)
-			{
-				// Create a vector of TAngle to Average, must be the size of ANGL + PLR3D within this rom
-				std::vector<TAngle> anglesVector;
-				anglesVector.reserve(itrom->measANGL.size() + itrom->measPLR3D.size());
+			if (itrom->measANGL.empty() && itrom->measPLR3D.empty())
+				continue;
 
-				// For ANGL measurements
-				for (TANGL itANGL : itrom->measANGL)
-				{
-					const TLOR2LOR &tgLor2StTrafo = fPointTransfo.getLORTransformation(itANGL.targetPos->getFrameTreePosition(),
-						tstn->instrumentPos->getFrameTreePosition()); // Get transformation from "Target lor" to "ROOT"
-
-					TAngle obsV0 = computeBearing(itANGL.targetPos->getEstimatedValue(), tstn->instrumentPos->getEstimatedValue(), tgLor2StTrafo, stLor2RootTrafo)
-						- itrom->acst - itANGL.getAngle();
-					anglesVector.emplace_back(obsV0);
-				}
-
-				// For PLR3D measurement
-				for (TPLR3D itPLR3D : itrom->measPLR3D)
-				{
-					const TLOR2LOR &tgLor2StTrafo = fPointTransfo.getLORTransformation(itPLR3D.targetPos->getFrameTreePosition(),
-						tstn->instrumentPos->getFrameTreePosition()); // Get transformation from "Target lor" to "ROOT"
-
-					TAngle obsV0 = computeBearing(itPLR3D.targetPos->getEstimatedValue(), tstn->instrumentPos->getEstimatedValue(), tgLor2StTrafo, stLor2RootTrafo)
-						- itrom->acst - itPLR3D.getAngle(EPLR3DAngles::kANGL);
-					anglesVector.emplace_back(obsV0);
-				}
-
-				// Average and set the estimated V0 value
-				int indexV0 = itrom->v0->getFirstUidx();
-				itrom->v0->setCorrection(indexV0, TAngle::average(anglesVector).getRadiansValue());
-			}
+			if (tstn->rot3D)
+				seedRot3DOrientation(tstn, itrom, stLor2RootTrafo, fPointTransfo);
+			else
+				seedV0FromBearings(tstn, itrom, stLor2RootTrafo, fPointTransfo);
 		}
 	}
 }

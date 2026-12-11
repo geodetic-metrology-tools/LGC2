@@ -49,13 +49,20 @@ public:
 	 Be carefoul, in a case it is called for second time in a function and the transformation is not yet in the vector, it is reallocated and the reference to the first transformation is lost.
 	*/
 	const TLOR2LOR &getLORTransformation(TDataTreeIterator from, TDataTreeIterator to);
-
-	/// Transform points into an MLA system, where the first point is the origin of the system.
-	void transformPointsToMLASystem(std::string originName, TPositionVector &originOfMLAPos, TPositionVector &additPointPos);
 	//@}
 
 	/*!@name CCS2MLA related stuff */
 	//@{
+
+	/// Transform points into an MLA system, where the first point is the origin of the system.
+	void transformPointsToMLASystem(const std::string &originName, TPositionVector &originOfMLAPos, TPositionVector &additPointPos);
+
+	/// Transform a vector into an MLA system, where the first point is the origin of the system.
+	void transformVectorToMLASystem(const std::string &originName, const TPositionVector &originOfMLAPos, TFreeVector &freeVector);
+
+	/// Returns the local vertical (0,0,1) expressed in CCS at the given position. Returns (0,0,1) unchanged in OLOC.
+	TFreeVector getLocalVerticalInCCS(const std::string &originName, const TPositionVector &pos);
+
 	/// Sets new origin of the transformation to MLA system
 	void set2MLATransformation(TPositionVector originInCCS);
 
@@ -67,12 +74,6 @@ public:
 
 	/// Transform a position vector into a MLA system
 	void transform2MLA(TPositionVector &pv);
-
-	/// Transform a position vector XYZ into XYH, include a check if the fGeoidModel is a cartesian frame --> return the TPositionVector
-	void transformCCS22DH(TPositionVector &pv);
-
-	/// Transform a position vector XYH into XYZ, include a check if the fGeoidModel is not a cartesian frame --> return the TPositionVector
-	void transform2DH2CCS(TPositionVector &pv);
 
 	/// Transform a free vector into a MLA system
 	void transform2MLA(TFreeVector &pv);
@@ -104,6 +105,9 @@ public:
 	/// Returns a reference on the reference frame
 	const TRefSystemFactory::ERefFrame &getRefFrame() { return fRefFrame; }
 
+	/// Returns a reference on the geoid model used
+	const TRefSystemFactory::EGeoid &getGeoid() { return fGeoidModel; }
+
 	/// Returns a reference on the name of the last station used
 	const std::string &getLastStnPtName() { return fLastStationPtName; }
 
@@ -113,7 +117,6 @@ public:
 	TPointTransformer &operator=(const TPointTransformer &other) = delete;
 
 private:
-
 	/// Returns an identity transformation
 	TLOR2LOR getIdentityTransformation();
 
@@ -126,11 +129,8 @@ private:
 	/// Geoid model used, determined by the fRefFrame
 	TRefSystemFactory::EGeoid fGeoidModel;
 
-	/// Vector containing all transformations between LORs of the tree, which were used
-	std::list<TLOR2LOR> fLORTrafo;
-	
-	// map names -> lor trafo, used to efficiently searching for objects
-	std::unordered_map<std::string, typename std::list<TLOR2LOR>::iterator> fLORTrafoNameMap;
+	/// map [startFrame+destFrame]->TLOR2LOR
+	std::unordered_map<std::string, TLOR2LOR> fLORTrafoMap;
 
 	/// Transformation between reference frames
 	TCCS2CGRFTransformation fccs2cgrf;

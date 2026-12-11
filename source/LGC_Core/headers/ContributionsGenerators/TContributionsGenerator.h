@@ -9,8 +9,10 @@
 
 // LGC
 #include <ContributionStructures.h>
+#include <LGCAdjustableSag.h>
 #include <TInverseTransformation.h>
 #include <TLGCPointConstraintGroup.h>
+#include <TLGCSagConstraintPair.h>
 #include <TPointTransformer.h>
 #include <TTSTN.h>
 
@@ -99,8 +101,8 @@ public:
 	///  Returns the contribution for a TDVER measurement
 	DVERContrib getDVERContrib(const TDVER &dver);
 
-	///  Returns the contribution for a levelling measurement (TDLEV) measurement
-	DLEVContrib getDLEVContrib(const TLEVEL &levelST, const TDLEV &dlev);
+	///  Returns the DLEV and (optionally) DHOR contributions for a levelling measurement
+	DLEVCombinedContrib getDLEVContribCombined(const TLEVEL &levelST, const TDLEV &dlev);
 
 	///  Returns the contribution for offset to a vertical plane (TECHO)
 	ECHOContrib getECHOContrib(const TECHOROM &echoROM, const TECHO &echo);
@@ -113,9 +115,6 @@ public:
 
 	///  Returns the contribution for a free spatial distance measurement (TDSPT) made by EDM instrument
 	DistMeasContrib getDSPTContrib(const TEDM &edmST, const TDSPT &dspt);
-
-	///  Returns the horizontal distance measurement contribution (RDHOR), made as a part of DLEV measurement
-	HorDistContribLEVEL getHorDistContrib(const LGCAdjustablePoint *referencePoint, const TDLEV::TDHOR &dhor);
 
 	/// Returns contribution for the Gyro-Theodolithe measurement (TORIE)
 	AnglMeasContrib getOrieContrib(const TORIEROM &orieROM, const TORIE &orie);
@@ -145,6 +144,8 @@ public:
 	LIBRPointGroupContrib getPointGroupConstraintContrib(const TLGCPointConstraintGroup pointConstraintGroup, const TLGCData &data);
 	pointSigmaContrib getPointSigmaContrib(LGCAdjustablePoint &, const TLGCData *);
 
+	SagPairContrib getSagPairContrib(const TLGCSagConstraintPair &sagPair, const TLGCData &data);
+
 private:
 	// Contains references: not assignable
 	TContributionsGenerator &operator=(const TContributionsGenerator &);
@@ -171,13 +172,9 @@ private:
 		const Eigen::Vector3d &vec,
 		std::vector<std::pair<TAdjustableHelmertTransformation, TransformationContrib>> &transfContrib);
 
-	// INCL helpers for derivative-based contributions
-	decltype(INCLContrib::fStTransformContrib) addROLLYContribution(const TLOR2LOR &lorTrafo,
-		const TFreeVector &vector,
-		const Eigen::Vector3d &locVert);
-	decltype(INCLContrib::fStTransformContrib) addINCLYContribution(const TLOR2LOR &lorTrafo,
-		const TFreeVector &vector,
-		const Eigen::Vector3d &locVert);
+	// INCL model-specific helpers: compute calcMeas, variance, gradient and transformation contributions
+	INCLContrib addROLLYContribution(const TLOR2LOR &lorTrafo, const TFreeVector &stationVRoot, const Eigen::Vector3d &locVert, const TInstrumentData::TINCL &target);
+	INCLContrib addINCLYContribution(const TLOR2LOR &lorTrafo, const TFreeVector &stationVRoot, const Eigen::Vector3d &locVert, const TInstrumentData::TINCL &target);
 
 	/// Adds contribution of a LOR transformations for PLR3D measurements into a 'transfContrib' vector
 	void addTransformationsContributions3D(const TLOR2LOR &lorTrafo,
@@ -195,6 +192,19 @@ private:
 	/// Adds Point contributions for the PLR3D measurement, returns object representing AMat*dtrafo(point)/dpoint
 	void addPointContributionsPLR3D(const TLOR2LOR &lorTrafo, const Eigen::Matrix3d &Amat, Point3DContrib &pointContrib, bool station);
 
+	/// Shared geometry for UVEC/UVD: direction, distance, Jacobian of the unit direction vector
+	struct CamTargetGeometry
+	{
+		const TLOR2LOR *tg2stTrafo;
+		Eigen::Vector3d rhat; ///< dr / ||dr||
+		TReal d; ///< ||dr||
+		TReal invD; ///< 1 / ||dr||
+		Eigen::Matrix3d JacDir; ///< (1/d)(I - rhat*rhat^T) = d(rhat)/d(dr)
+	};
+
+	/// Computes the common geometric quantities for UVEC and UVD
+	CamTargetGeometry computeCamTargetGeometry(const TCAM &camera, const LGCAdjustablePoint &targetPoint);
+
 	// helper for error generation
 	std::string getNameAndLine(const LGCAdjustablePoint &point) const;
 	void generateContributionError(const std::string &message) const;
@@ -202,12 +212,10 @@ private:
 	// Private helper function to eliminate code duplication between INCLY and ROLLY
 	// Mathematical model is automatically deduced from template type (TINCLY -> arcsin, TROLLY -> atan2)
 	template<typename TROM, typename TMeas>
-	INCLContrib getINCLContribHelper(const TROM& inclST, const TMeas& incl);
-	
+	INCLContrib getINCLContribHelper(const TROM &inclST, const TMeas &incl);
+
 	// Private helper function to unify transformation contributions for INCLY and ROLLY
-	decltype(INCLContrib::fStTransformContrib) addINCLContribHelper(const TLOR2LOR &lorTrafo,
-		const TFreeVector &vector,
-		const Eigen::Vector3d &trigoDiff);
+	decltype(INCLContrib::fStTransformContrib) addINCLContribHelper(const TLOR2LOR &lorTrafo, const TFreeVector &vector, const Eigen::Vector3d &trigoDiff);
 
 	//@}
 };

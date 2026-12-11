@@ -23,8 +23,15 @@ LGCAdjustablePoint::LGCAdjustablePoint(const std::string &name) : TAdjustablePoi
 {
 }
 
-LGCAdjustablePoint::LGCAdjustablePoint(const TPositionVector &pos, bool isXfixed, bool isYfixed, bool isZHfixed, const std::string &name, TRefSystemFactory::ERefFrame referential, TDataTreeIterator positionInTree) :
-	TAdjustablePoint(pos, isXfixed, isYfixed, isZHfixed, name, referential), fFramePosition(positionInTree)
+LGCAdjustablePoint::LGCAdjustablePoint(const TPositionVector &pos,
+	bool isXfixed,
+	bool isYfixed,
+	bool isZHfixed,
+	const std::string &name,
+	TRefSystemFactory::ERefFrame referential,
+	TRefSystemFactory::EGeoid geoid,
+	TDataTreeIterator positionInTree) :
+	TAdjustablePoint(pos, isXfixed, isYfixed, isZHfixed, name, referential, geoid), fFramePosition(positionInTree)
 {
 }
 
@@ -68,12 +75,7 @@ void LGCAdjustablePoint::transformProvisionalCoordinates(const TLGCData *fData)
 		if (globalRef != TRefSystemFactory::ERefFrame::kLocalRefFrame)
 		{
 			fProvisionalHeightInRoot = fProvisionalValueInRoot.getH();
-			if (globalRef == TRefSystemFactory::ERefFrame::kCERNXYHsSphereSPS)
-				TXYH2CCS::XYHs2CCS(fProvisionalValueInRoot);
-			else if (globalRef == TRefSystemFactory::ERefFrame::kCernXYHg00Machine)
-				TXYH2CCS::XYHg2000Machine2CCS(fProvisionalValueInRoot);
-			else if (globalRef == TRefSystemFactory::ERefFrame::kCernXYHg85Machine)
-				TXYH2CCS::XYHg1985Machine2CCS(fProvisionalValueInRoot);
+			TXYH2CCS::XYH2CCS(fProvisionalValueInRoot, fGeoid);
 		}
 	}
 	else
@@ -89,13 +91,7 @@ void LGCAdjustablePoint::transformProvisionalCoordinates(const TLGCData *fData)
 			if (globalRef != TRefSystemFactory::ERefFrame::kLocalRefFrame)
 			{
 				TPositionVector fProvisionalInRootForHCalc(fProvisionalValueInRoot);
-
-				if (globalRef == TRefSystemFactory::ERefFrame::kCERNXYHsSphereSPS)
-					TXYH2CCS::CCS2XYHs(fProvisionalInRootForHCalc);
-				else if (globalRef == TRefSystemFactory::ERefFrame::kCernXYHg00Machine)
-					TXYH2CCS::CCS2XYHg2000Machine(fProvisionalInRootForHCalc);
-				else if (globalRef == TRefSystemFactory::ERefFrame::kCernXYHg85Machine)
-					TXYH2CCS::CCS2XYHg1985Machine(fProvisionalInRootForHCalc);
+				TXYH2CCS::CCS2XYH(fProvisionalInRootForHCalc, fGeoid);
 
 				fProvisionalHeightInRoot = fProvisionalInRootForHCalc.getH();
 			}
@@ -112,15 +108,10 @@ void LGCAdjustablePoint::changeProvValueToCCS(const TLGCData *fData)
 	TRefSystemFactory::ERefFrame globalRef = fData->getConfig().referential;
 	if (root == getFrameTreePosition())
 	{
-		// the point is defined in the ROOT frame, therefore assign the provisional values in the ROOT frame.
-		if (globalRef != TRefSystemFactory::ERefFrame::kLocalRefFrame)
+		if (globalRef != TRefSystemFactory::ERefFrame::kLocalRefFrame && fGeoid != TRefSystemFactory::EGeoid::kNoGeoid)
 		{
-			if (globalRef == TRefSystemFactory::ERefFrame::kCERNXYHsSphereSPS)
-				TXYH2CCS::XYHs2CCS(fProvisionalValue);
-			else if (globalRef == TRefSystemFactory::ERefFrame::kCernXYHg00Machine)
-				TXYH2CCS::XYHg2000Machine2CCS(fProvisionalValue);
-			else if (globalRef == TRefSystemFactory::ERefFrame::kCernXYHg85Machine)
-				TXYH2CCS::XYHg1985Machine2CCS(fProvisionalValue);
+			// the point is defined in the ROOT frame, therefore assign the provisional values in the ROOT frame.
+			TXYH2CCS::XYH2CCS(fProvisionalValue, fGeoid);
 		}
 	}
 }
@@ -145,16 +136,10 @@ void LGCAdjustablePoint::transformEstimatedCoordinates(const TLGCData *fData)
 		transfo.transform(fEstimatedValueInRoot);
 	}
 
-	if (globalRef != TRefSystemFactory::ERefFrame::kLocalRefFrame)
+	if (globalRef != TRefSystemFactory::ERefFrame::kLocalRefFrame && fGeoid != TRefSystemFactory::EGeoid::kNoGeoid)
 	{
 		TPositionVector fEstimatedInRootForHCalc(fEstimatedValueInRoot);
-
-		if (globalRef == TRefSystemFactory::ERefFrame::kCERNXYHsSphereSPS)
-			TXYH2CCS::CCS2XYHs(fEstimatedInRootForHCalc);
-		else if (globalRef == TRefSystemFactory::ERefFrame::kCernXYHg00Machine)
-			TXYH2CCS::CCS2XYHg2000Machine(fEstimatedInRootForHCalc);
-		else if (globalRef == TRefSystemFactory::ERefFrame::kCernXYHg85Machine)
-			TXYH2CCS::CCS2XYHg1985Machine(fEstimatedInRootForHCalc);
+		TXYH2CCS::CCS2XYH(fEstimatedInRootForHCalc, fGeoid);
 
 		fEstimatedHeightInRoot = fEstimatedInRootForHCalc.getH();
 	}
@@ -212,8 +197,13 @@ void LGCAdjustablePoint::setFirstUidx(int idx)
 	else if (allfixedParam)
 		throw std::logic_error("Trying to assign unknown index to a fixed point.(ALLFIXED is used)");
 	for (int i = 0; i < 3; i++)
+	{
 		if (!(fixedState[i] | allfixedParam))
 			uidx[i] = idx++;
+		else
+			// fixed coordinate has no unknown index; clear any stale value
+			uidx[i] = -1;
+	}
 }
 
 /// Update the adjustment information of an uninitialized point
@@ -301,6 +291,7 @@ void LGCAdjustablePoint::serialize(ObjectSerializer &obj) const
 	obj.addProperty("fCovarianceMatrixInRoot", fCovarianceMatrixInRoot);
 	obj.addProperty("fHasPointSigma", fHasPointSigma);
 	obj.addProperty("fPointSigma", fPointSigma);
+	obj.addProperty("fDeformSagElement", fDeformSagElement);
 }
 #endif
 
@@ -341,7 +332,7 @@ Eigen::Matrix3d LGCAdjustablePoint::transformCovar(const LGCAdjustablePoint &pv,
 	else
 	{
 		// get the global covariance matrix
-		TSparseMatrix covar = *fData->getCovMatByConst();
+		const TSparseMatrix &covar = *fData->getCovMatByConst();
 
 		int nPar = fData->fUEOIndices.UIndex;
 		if ((covar.cols() != nPar) || (covar.rows() != nPar))
@@ -352,7 +343,7 @@ Eigen::Matrix3d LGCAdjustablePoint::transformCovar(const LGCAdjustablePoint &pv,
 		// get the global derivative of the transformed point
 		TPointTransformer fPointTransfo(&fData->getTree(), fData->getConfig().referential);
 		TLOR2LOR completeTrafo = fPointTransfo.getLORTransformation(pv.getFrameTreePosition(), toFrame);
-		TSparseMatrix jac = completeTrafo.getPointDerivative(fData, pv);
+		const TSparseMatrix &jac = completeTrafo.getPointDerivative(fData, pv);
 
 		// compute the covariance matrix in the destination Frame
 		return (jac * covar) * jac.transpose();
@@ -366,7 +357,7 @@ Eigen::Vector3d pointSigmaData::calcRotOffset(const LGCAdjustablePoint &pt, cons
 	if (provVal.getCoordSys() == TCoordSysFactory::k2DPlusH)
 	{ // If position is given in 2D + H system transform it to CCS
 		TPointTransformer fPointTransfo(&fData->getTree(), fData->getConfig().referential);
-		fPointTransfo.transform2DH2CCS(provVal);
+		TXYH2CCS::XYH2CCS(provVal, fPointTransfo.getGeoid());
 	}
 
 	Eigen::Vector3d provValVect = provVal.toRealVector();

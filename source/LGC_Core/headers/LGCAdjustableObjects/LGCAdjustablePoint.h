@@ -56,7 +56,7 @@ struct pointSigmaData
 		firstCIdx(-1),
 		fRotRes(Eigen::Vector3d::Constant(NAN)),
 		fRotResNormalized(Eigen::Vector3d::Constant(NAN)),
-		fRotCovar(Eigen::Matrix3d::Constant(NAN)){};
+		fRotCovar(Eigen::Matrix3d::Constant(NAN)) {};
 	// xyz rotation order
 	// for the meaning of the angles, see https://edms.cern.ch/document/1476360/2
 	// see also LGC user guide
@@ -117,9 +117,17 @@ public:
 		\param[in] isZHfixed The Z component of the point, fixed (not adjusted) if set to TRUE.
 		\param[in] name Name of the adjustable point.
 		\param[in] referential Reference frame used (OLOC, RS2K, LEP, SPHE).
+		\param[in] geoid used (CG2000, CG1985, SPHE, noGeoid).
 		\param[in] positionInTree iterator on the local object reference frame in which the point is defined.
 	*/
-	LGCAdjustablePoint(const TPositionVector &pos, bool isXfixed, bool isYfixed, bool isZHfixed, const std::string &name, TRefSystemFactory::ERefFrame referential, TDataTreeIterator positionInTree);
+	LGCAdjustablePoint(const TPositionVector &pos,
+		bool isXfixed,
+		bool isYfixed,
+		bool isZHfixed,
+		const std::string &name,
+		TRefSystemFactory::ERefFrame referential,
+		TRefSystemFactory::EGeoid geoid,
+		TDataTreeIterator positionInTree);
 
 	/// Create an unitialized point.
 	static LGCAdjustablePoint createUninitialized(const std::string &name);
@@ -263,6 +271,13 @@ public:
 	inline const pointSigmaData &getPointSigmaData() const { return fPointSigma; }
 	inline bool hasPointSigma() const { return fHasPointSigma; }
 	inline void activatePointSigma() { fHasPointSigma = true; }
+	inline void deactivatePointSigma() { fHasPointSigma = false; }
+	inline void resetPointSigma() { fPointSigma = pointSigmaData(); }
+
+	/// Returns the sag element name from a DEFORM tag on this point's definition (empty = none)
+	inline const std::string &getDeformSagElement() const { return fDeformSagElement; }
+	/// Set the sag element name for point-level DEFORM
+	inline void setDeformSagElement(const std::string &name) { fDeformSagElement = name; }
 
 private:
 	TDataTreeIterator fFramePosition; /*!< Iterator on the position in the tree. */
@@ -279,6 +294,8 @@ private:
 	// indicating whether the point has associated weights
 	bool fHasPointSigma{false};
 	pointSigmaData fPointSigma;
+	// sag element name from DEFORM tag on point definition line (empty = none)
+	std::string fDeformSagElement;
 	/*!Private constructor for creating uninitialized object	*/
 	LGCAdjustablePoint(const std::string &name);
 };

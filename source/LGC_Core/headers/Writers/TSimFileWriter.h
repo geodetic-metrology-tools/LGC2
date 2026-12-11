@@ -52,6 +52,8 @@ protected:
 	virtual void writeHeader();
 	/// write the instruments
 	void writeInstrument();
+	/// write the adjustable sag elements with their constraint pairs as continuation lines
+	void writeSagElements();
 	/// write the data for a node. Recursive function
 	void writeData(TDataTreeIterator frameIt);
 
@@ -77,11 +79,12 @@ protected:
 	void writeROLLYMeas(TROLLYROM *meas);
 	void writeECWSMeas(TECWSROM *meas);
 	void writeECWIMeas(TECWIROM *meas);
+	void writeObsID(const std::string &obsID);
 
 private:
 	/// Common template helper for both INCLY and ROLLY measurement simulation output
 	template<typename MeasurementList, typename ROMType>
-	void writeINCLMeasHelper(const MeasurementList& measurements, const ROMType* rom, const std::string& keyword);
+	void writeINCLMeasHelper(const MeasurementList &measurements, const ROMType *rom, const std::string &keyword);
 
 public:
 	/// Project data

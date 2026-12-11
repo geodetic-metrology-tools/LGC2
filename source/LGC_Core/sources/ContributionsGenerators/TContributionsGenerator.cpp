@@ -98,12 +98,15 @@ DistMeasContrib TContributionsGenerator::getSpatialDistanceContrib(std::shared_p
 	TReal distCorrContrib = -1.0;
 
 	// Variance calculation
-	TReal varM = pow2q(dist.target.sigmaDist + dist.getDistance() / 1000 * dist.target.ppmDist);
+	TReal varM = pow2q(dist.target.sigmaDist + calcMeas / 1000 * dist.target.ppmDist);
 	TReal varInstHeight = pow2q(station->instrument.sigmaInstrHeight);
 	TReal varTgHeight = pow2q(dist.target.sigmaTargetHt);
 	TReal varInstCent = pow2q(station->instrument.sigmaInstrCentering);
 	TReal varTgCent = pow2q(dist.target.sigmaTargetCentering);
-	TReal variance = varM + pow2q((zTg - zSt + hTg - hInst) / D) * (varInstHeight + varTgHeight) + ((pow2q(yTg - ySt) + pow2q(xSt - xTg)) / pow2q(D)) * (varInstCent + varTgCent);
+	// A height error projects on cos(z), a centring error on sin(z)
+	TReal cosZ = (zTg + hTg - zSt - hInst) / D;
+	TReal sinZ2 = (pow2q(xTg - xSt) + pow2q(yTg - ySt)) / pow2q(D);
+	TReal variance = varM + pow2q(cosZ) * (varInstHeight + varTgHeight) + sinZ2 * (varInstCent + varTgCent);
 
 	DistMeasContrib contrib = {calcMeas, coordContribStation, coordContribTarget, stationTransfContributions, targetTransfContributions, hiContrib, distCorrContrib, variance};
 	return contrib;
@@ -159,11 +162,14 @@ DistMeasContribFrame TContributionsGenerator::getSpatialDistanceContribInFrame(s
 	TReal calcMeas = D - cst;
 
 	// Variance calculation
-	TReal varM = pow2q(dist.target.sigmaDist + dist.getDistance() / 1000 * dist.target.ppmDist);
+	TReal varM = pow2q(dist.target.sigmaDist + calcMeas / 1000 * dist.target.ppmDist);
 	TReal varTgHeight = pow2q(dist.target.sigmaTargetHt);
 	TReal varInstCent = pow2q(station->instrument.sigmaInstrCentering);
 	TReal varTgCent = pow2q(dist.target.sigmaTargetCentering);
-	TReal variance = varM + pow2q((zTg - zSt + hTg) / D) * varTgHeight + ((pow2q(yTg - ySt) + pow2q(xSt - xTg)) / pow2q(D)) * (varInstCent + varTgCent);
+	// A height error projects on cos(z), a centring error on sin(z)
+	TReal cosZ = (zTg + hTg - zSt) / D;
+	TReal sinZ2 = (pow2q(xTg - xSt) + pow2q(yTg - ySt)) / pow2q(D);
+	TReal variance = varM + pow2q(cosZ) * varTgHeight + sinZ2 * (varInstCent + varTgCent);
 
 	// Fill the contribution structure
 	DistMeasContribFrame contrib = {calcMeas, coordContribStation, coordContribTarget, targetTransfContributions, 0.0, -1.0, variance};
@@ -201,8 +207,8 @@ AnglMeasContrib TContributionsGenerator::getHorAnglContrib(std::shared_ptr<TTSTN
 	// Calculated measurement value
 	TAngle calcMeas = TAngle::aTan2((xTg - xSt), (yTg - ySt)) - rom->v0->getEstimatedValue() - rom->acst; // ACST is the constant orientation of the instrument
 
-	TReal dist2 = pow2q(dist(xSt, ySt, xTg, yTg));
-	if (dist2 < nullLimit)
+	TReal distXY2 = pow2q(dist(xSt, ySt, xTg, yTg));
+	if (distXY2 < nullLimit)
 	{
 		generateContributionError(
 			"TContributionGenerator::getHorAnglContrib: Division by zero because station and target are identical or have identical coordinates. Points: "
@@ -210,8 +216,8 @@ AnglMeasContrib TContributionsGenerator::getHorAnglContrib(std::shared_ptr<TTSTN
 	}
 
 	TReal a, b, c; // station's contributions coefficients (negative values of these give the target coefficients)
-	a = (-LITERAL(1.0) * (yTg - ySt)) / dist2; // xSt coefficient
-	b = (xTg - xSt) / dist2; // ySt coefficient
+	a = (-LITERAL(1.0) * (yTg - ySt)) / distXY2; // xSt coefficient
+	b = (xTg - xSt) / distXY2; // ySt coefficient
 	c = 0.0; // zSt coefficient
 
 	TReal v0Contrib = -1.0; // contribution for the V0 parameter
@@ -228,7 +234,8 @@ AnglMeasContrib TContributionsGenerator::getHorAnglContrib(std::shared_ptr<TTSTN
 	addTransformationsContributions(tgLor2RootTrafo, angl.targetPos->getEstimatedValue(), -a, -b, -c, targetTransfContributions);
 
 	// Variance calculation
-	TReal variance = pow2q(angl.target.sigmaAngl.getRadiansValue()) + (1.0 / (dist2)) * (pow2q(station->instrument.sigmaInstrCentering) + pow2q(angl.target.sigmaTargetCentering));
+	// A lateral centring error e turns the direction by e / distXY, a height error does nothing
+	TReal variance = pow2q(angl.target.sigmaAngl.getRadiansValue()) + (pow2q(station->instrument.sigmaInstrCentering) + pow2q(angl.target.sigmaTargetCentering)) / distXY2;
 
 	AnglMeasContrib contrib = {calcMeas, coordContribStation, coordContribTarget, stationTransfContributions, targetTransfContributions, hiContrib, v0Contrib, variance};
 	return contrib;
@@ -247,8 +254,8 @@ AnglMeasContribFrame TContributionsGenerator::getHorAnglContribInFrame(std::shar
 
 	TReal xTg = targetPos.getX().getMetresValue();
 	TReal yTg = targetPos.getY().getMetresValue();
-	TReal dist2 = pow2q(dist(xSt, ySt, xTg, yTg));
-	if (dist2 < nullLimit)
+	TReal distXY2 = pow2q(dist(xSt, ySt, xTg, yTg));
+	if (distXY2 < nullLimit)
 	{
 		generateContributionError(
 			"TContributionGenerator::getHorAnglContribInFrame: Division by zero because station and target are identical or have identical coordinates. Points: "
@@ -259,8 +266,8 @@ AnglMeasContribFrame TContributionsGenerator::getHorAnglContribInFrame(std::shar
 	TAngle calcMeas = TAngle::aTan2((xTg - xSt), (yTg - ySt)) - rom->v0->getEstimatedValue() - rom->acst; // ACST is the constant orientation of the instrument
 
 	TReal a, b, c; // station's contributions coefficients (negative values of these give the target coefficients)
-	a = (-LITERAL(1.0) * (yTg - ySt)) / dist2; // xSt coefficient
-	b = (xTg - xSt) / dist2; // ySt coefficient
+	a = (-LITERAL(1.0) * (yTg - ySt)) / distXY2; // xSt coefficient
+	b = (xTg - xSt) / distXY2; // ySt coefficient
 	c = 0.0; // zSt coefficient
 
 	// point contribution
@@ -272,7 +279,8 @@ AnglMeasContribFrame TContributionsGenerator::getHorAnglContribInFrame(std::shar
 	addTransformationsContributions(tg2stTrafo, angl.targetPos->getEstimatedValue(), -a, -b, -c, targetTransfContributions);
 
 	// Variance calculation
-	TReal variance = pow2q(angl.target.sigmaAngl.getRadiansValue()) + (1.0 / (dist2)) * (pow2q(station->instrument.sigmaInstrCentering) + pow2q(angl.target.sigmaTargetCentering));
+	// A lateral centring error e turns the direction by e / distXY, a height error does nothing
+	TReal variance = pow2q(angl.target.sigmaAngl.getRadiansValue()) + (pow2q(station->instrument.sigmaInstrCentering) + pow2q(angl.target.sigmaTargetCentering)) / distXY2;
 
 	AnglMeasContribFrame contrib = {calcMeas, coordContribStation, coordContribTarget, targetTransfContributions, 0.0, 0.0, variance};
 	return contrib;
@@ -327,7 +335,6 @@ AnglMeasContrib TContributionsGenerator::getZenDistContrib(std::shared_ptr<TTSTN
 
 	TAngle calcMeas = TAngle::aCos((zTg - zSt - hInst + hTg) / distance3D);
 
-	// We are taking the currently calculated value not the measured one (zend.getAngle().rad()), do not know what is better to take
 	TReal sinPhi = sinq(calcMeas.getRadiansValue());
 
 	if (fabs(sinPhi) < nullLimit)
@@ -355,9 +362,11 @@ AnglMeasContrib TContributionsGenerator::getZenDistContrib(std::shared_ptr<TTSTN
 	std::vector<std::pair<TAdjustableHelmertTransformation, TransformationContrib>> targetTransfContributions;
 	addTransformationsContributions(tgLor2RootTrafo, zend.targetPos->getEstimatedValue(), -a, -b, -c, targetTransfContributions);
 
+	// A centring error acts through cos(z) / D, a height error through sin(z) / D
+	TReal cosZ = cosq(calcMeas.getRadiansValue());
 	TReal variance = pow2q(zend.target.sigmaZenD.getRadiansValue())
-		+ (((pow2q(dx) + pow2q(dy)) * pow2q(dz)) / (powq(distance3D, 6) * pow2q(sinPhi))) * (pow2q(station->instrument.sigmaInstrCentering) + pow2q(zend.target.sigmaTargetCentering))
-		+ pow2q(-c) * (pow2q(station->instrument.sigmaInstrHeight) + pow2q(zend.target.sigmaTargetHt));
+		+ pow2q(cosZ / distance3D) * (pow2q(station->instrument.sigmaInstrCentering) + pow2q(zend.target.sigmaTargetCentering))
+		+ pow2q(sinPhi / distance3D) * (pow2q(station->instrument.sigmaInstrHeight) + pow2q(zend.target.sigmaTargetHt));
 
 	AnglMeasContrib contrib = {calcMeas, coordContribStation, coordContribTarget, stationTransfContributions, targetTransfContributions, hiContrib, v0Contrib, variance};
 	return contrib;
@@ -395,7 +404,6 @@ AnglMeasContribFrame TContributionsGenerator::getZenDistContribInFrame(std::shar
 
 	// Prepare coefficients (a,b,c) for the points and the transformations contributions
 	TAngle calcMeas = TAngle::aCos((zTg - zSt + hTg) / distance3D);
-	// We are taking the currently calculated value not the measured one (zend.getAngle().rad()), do not know what is better to take
 	TReal sinPhi = sinq(calcMeas.getRadiansValue());
 
 	if (fabs(sinPhi) < nullLimit)
@@ -419,9 +427,11 @@ AnglMeasContribFrame TContributionsGenerator::getZenDistContribInFrame(std::shar
 	addTransformationsContributions(tg2stTrafo, zend.targetPos->getEstimatedValue(), -a, -b, -c, targetTransfContributions);
 
 	// Calculate and return the contributions
+	// A centring error acts through cos(z) / D, a height error through sin(z) / D
+	TReal cosZ = cosq(calcMeas.getRadiansValue());
 	TReal variance = pow2q(zend.target.sigmaZenD.getRadiansValue())
-		+ (((pow2q(dx) + pow2q(dy)) * pow2q(dz)) / (powq(distance3D, 6) * pow2q(sinPhi))) * (pow2q(station->instrument.sigmaInstrCentering) + pow2q(zend.target.sigmaTargetCentering))
-		+ pow2q(-c) * pow2q(zend.target.sigmaTargetHt);
+		+ pow2q(cosZ / distance3D) * (pow2q(station->instrument.sigmaInstrCentering) + pow2q(zend.target.sigmaTargetCentering))
+		+ pow2q(sinPhi / distance3D) * pow2q(zend.target.sigmaTargetHt);
 
 	AnglMeasContribFrame contrib = {calcMeas, coordContribStation, coordContribTarget, targetTransfContributions, 0.0, 0.0, variance};
 	return contrib;
@@ -469,7 +479,7 @@ PLR3DContrib TContributionsGenerator::getPolar3DContrib(std::shared_ptr<TTSTN> s
 		Rx = station->rotX->getEstimatedValue().getRadiansValue();
 		Ry = station->rotY->getEstimatedValue().getRadiansValue();
 	}
-	TReal V0((rom->v0->getEstimatedValue() - rom->acst));
+	TReal V0((rom->v0->getEstimatedValue() + rom->acst));
 
 	TInverseTransformation ARotationMat;
 	//  This represents the "A" matrix in https://edms.cern.ch/document/1465539/3
@@ -528,9 +538,9 @@ PLR3DContrib TContributionsGenerator::getPolar3DContrib(std::shared_ptr<TTSTN> s
 	contrib.fTgTransformContrib = targetTransfContributions;
 	contrib.fStTransformContrib = stationTransfContributions;
 
-	// instrument height and target height contribution
-	contrib.fInstrHeightContrib = dFdPosA.col(2); // = dFdPosA* [0,0,1]^T
-	contrib.fTargetHeightContrib = -contrib.fInstrHeightContrib;
+	// instrument height contribution
+	// relPos.z carries -instrHeight, so the contribution has the sign of the station coordinates
+	contrib.fInstrHeightContrib = -dFdPosA.col(2); // = dFdPosA* [0,0,-1]^T
 
 	// Rx Ry V0 contribs
 	// derivatives of the rotation matrix
@@ -542,32 +552,30 @@ PLR3DContrib TContributionsGenerator::getPolar3DContrib(std::shared_ptr<TTSTN> s
 	contrib.fRyContrib = JacF * (dAdRy * relPos).toRealVector();
 	contrib.fV0Contrib = JacF * (dAdV0 * relPos).toRealVector();
 
-	// Variance calculation -- same as in original combined version
-	double dist2 = pow2q(normMeasuredPosXY);
-	double dX = relPos[0], dY = relPos[1], dZ = relPos[2];
-	double distance3D = relPos.length();
-	TReal sinPhi = plr3D.getAngle(kZEND).sine();
-	if (fabs(sinPhi) < nullLimit)
+	// Variance calculation
+	TReal distXY2 = pow2q(normMeasuredPosXY);
+	TReal sinZ = normMeasuredPosXY / normMeasuredPos;
+	if (fabs(sinZ) < nullLimit)
 	{
 		generateContributionError("TContributionGenerator::getPolar3DContrib: Division by zero because ZEND angle is zero. Points: " + getNameAndLine(*station->instrumentPos)
 			+ " and " + getNameAndLine(*plr3D.targetPos));
 	}
+	TReal cosZ = z / normMeasuredPos;
 
-	TReal c = (1.0 / (distance3D * sinPhi)) - powq(dZ, 2) / (powq(distance3D, 3) * sinPhi);
-	TVector obsVariance(3);
-	// ANGL
-	obsVariance(0) = pow2q(plr3D.target.sigmaAngl.getRadiansValue()) + (1.0 / (dist2)) * (pow2q(station->instrument.sigmaInstrCentering) + pow2q(plr3D.target.sigmaTargetCentering));
-	// ZEND
-	obsVariance(1) = pow2q(plr3D.target.sigmaZenD.getRadiansValue())
-		+ (((pow2q(dX) + pow2q(dY)) * pow2q(dZ)) / (powq(distance3D, 6) * pow2q(sinPhi))) * (pow2q(station->instrument.sigmaInstrCentering) + pow2q(plr3D.target.sigmaTargetCentering))
-		+ pow2q(-c) * (pow2q(station->instrument.sigmaInstrHeight) + pow2q(plr3D.target.sigmaTargetHt));
-	// DIST
-	TReal varM = pow2q(plr3D.target.sigmaDist + plr3D.getDistance() / 1000 * plr3D.target.ppmDist);
+	TReal varM = pow2q(plr3D.target.sigmaDist + calcMeas(2) / 1000 * plr3D.target.ppmDist);
 	TReal varInstHeight = pow2q(station->instrument.sigmaInstrHeight);
 	TReal varTgHeight = pow2q(plr3D.target.sigmaTargetHt);
 	TReal varInstCent = pow2q(station->instrument.sigmaInstrCentering);
 	TReal varTgCent = pow2q(plr3D.target.sigmaTargetCentering);
-	obsVariance(2) = varM + pow2q((dZ) / distance3D) * (varInstHeight + varTgHeight) + ((pow2q(dY) + pow2q(dX)) / pow2q(distance3D)) * (varInstCent + varTgCent);
+
+	TVector obsVariance(3);
+	// ANGL: a lateral centring error e turns the direction by e / distXY
+	obsVariance(0) = pow2q(plr3D.target.sigmaAngl.getRadiansValue()) + (varInstCent + varTgCent) / distXY2;
+	// ZEND: a centring error acts through cos(z) / D, a height error through sin(z) / D
+	obsVariance(1) = pow2q(plr3D.target.sigmaZenD.getRadiansValue()) + pow2q(cosZ / normMeasuredPos) * (varInstCent + varTgCent)
+		+ pow2q(sinZ / normMeasuredPos) * (varInstHeight + varTgHeight);
+	// DIST: a height error projects on cos(z), a centring error on sin(z)
+	obsVariance(2) = varM + pow2q(cosZ) * (varInstHeight + varTgHeight) + pow2q(sinZ) * (varInstCent + varTgCent);
 	contrib.fObsVariance = obsVariance;
 
 	return contrib;
@@ -640,7 +648,7 @@ HorDistContrib TContributionsGenerator::getHorDistContrib(std::shared_ptr<TTSTN>
 	TReal distCorrCont = -1.0;
 
 	// Variance
-	TReal varM = pow2q(dhor.target.sigmaDist + dhor.getDistance() / 1000 * dhor.target.ppmDist);
+	TReal varM = pow2q(dhor.target.sigmaDist + calcMeas / 1000 * dhor.target.ppmDist);
 	TReal variance = varM + (pow2q(station->instrument.sigmaInstrCentering) + pow2q(dhor.target.sigmaTargetCentering));
 
 	HorDistContrib contrib = {calcMeas, coordContribStation, coordContribTarget, stationTransfContributions, targetTransfContributions, distCorrCont, variance};
@@ -699,8 +707,8 @@ ECTHContrib TContributionsGenerator::getECTHContrib(std::shared_ptr<TTSTN> stati
 	addTransformationsContributions(tgLor2RootTrafo, station->instrumentPos->getEstimatedValue(), a, b, c, targetTransfContributions);
 
 	// Variance calculation
-	TReal varM = pow2q(ecth.target.sigmaD + ecth.getDistance() / 1000 * ecth.target.ppmD);
-	TReal variance = varM + (pow2q(cos(theta + Vo)) + pow2q(sin(theta + Vo))) * pow2q(ecth.target.sigmaInstrCentering);
+	TReal varM = pow2q(ecth.target.sigmaD + calcMeas / 1000 * ecth.target.ppmD);
+	TReal variance = varM + pow2q(ecth.target.sigmaInstrCentering);
 
 	ECTHContrib contrib = {calcMeas, coordContribStation, coordContribTarget, V0Contrib, distCorrection, stationTransfContributions, targetTransfContributions, variance};
 	return contrib;
@@ -777,8 +785,8 @@ ECTHContrib TContributionsGenerator::getECDIRContrib(std::shared_ptr<TTSTN> stat
 	addTransformationsContributions(tgLor2RootTrafo, station->instrumentPos->getEstimatedValue(), a, b, c, targetTransfContributions);
 
 	// Variance calculation
-	TReal varM = pow2q(ecdir.target.sigmaD + ecdir.getDistance() / 1000 * ecdir.target.ppmD);
-	TReal variance = varM + (pow2q(cos(theta + Vo) * sin(phi)) + pow2q(sin(theta + Vo) * sin(phi))) * pow2q(ecdir.target.sigmaInstrCentering);
+	TReal varM = pow2q(ecdir.target.sigmaD + calcMeas / 1000 * ecdir.target.ppmD);
+	TReal variance = varM + pow2q(sin(phi)) * pow2q(ecdir.target.sigmaInstrCentering);
 
 	ECTHContrib contrib = {calcMeas, coordContribStation, coordContribTarget, V0Contrib, distCorrection, stationTransfContributions, targetTransfContributions, variance};
 	return contrib;
@@ -852,7 +860,7 @@ DistMeasContrib TContributionsGenerator::getDSPTContrib(const TEDM &edmST, const
 	addTransformationsContributions(tgLor2RootTrafo, dspt.targetPos->getEstimatedValue(), -a, -b, -c, targetTransfContributions);
 
 	// Variance calculation
-	TReal varM = pow2q(dspt.target.sigmaDSpt + dspt.getDistance() / 1000 * dspt.target.ppmDSpt);
+	TReal varM = pow2q(dspt.target.sigmaDSpt + calcMeas / 1000 * dspt.target.ppmDSpt);
 	TReal varInstHeight = pow2q(edmST.instrument.sigmaInstrHeight);
 	TReal varTgHeight = pow2q(dspt.target.sigmaTargetHt);
 	TReal varInstCent = pow2q(edmST.instrument.sigmaInstrCentering);
@@ -863,117 +871,161 @@ DistMeasContrib TContributionsGenerator::getDSPTContrib(const TEDM &edmST, const
 	return contrib;
 }
 
-// Horizontal distance contribution for a measurement made in DLEV
-HorDistContribLEVEL TContributionsGenerator::getHorDistContrib(const LGCAdjustablePoint *referencePoint, const TDLEV::TDHOR &dhor)
+DLEVCombinedContrib TContributionsGenerator::getDLEVContribCombined(const TLEVEL &levelInstr, const TDLEV &dlev)
 {
-	TFreeVector staffContrib(TCoordSysFactory::k3DCartesian);
-	TFreeVector referencePTContrib(TCoordSysFactory::k3DCartesian);
-
-	std::vector<std::pair<TAdjustableHelmertTransformation, TransformationContrib>> staffTransfContributions;
-	std::vector<std::pair<TAdjustableHelmertTransformation, TransformationContrib>> referencePTTransfContributions;
-	TReal calcMeas;
-
-	TPositionVector refPointPos = referencePoint->getEstimatedValue(); // Reference point
-	const TLOR2LOR &refPTLor2RootTrafo = fPointTransfo.getLORTransformation(referencePoint->getFrameTreePosition(), fPointTransfo.getTree()->begin());
-	refPTLor2RootTrafo.transform(refPointPos);
-
-	TPositionVector staffPos = dhor.targetPos->getEstimatedValue(); // Levelling staff is the 'target'
-	const TLOR2LOR &staffPTLor2RootTrafo = fPointTransfo.getLORTransformation(dhor.targetPos->getFrameTreePosition(), fPointTransfo.getTree()->begin());
-	staffPTLor2RootTrafo.transform(staffPos);
-
-	// If not OLOC used and station can not rotate freely => contributions calculated in MLA of the station, otherwise in ROOT of the tree.
-	if (fPointTransfo.getRefFrame() != TRefSystemFactory::ERefFrame::kLocalRefFrame)
-	{
-		fPointTransfo.transformPointsToMLASystem(dhor.targetPos->getName(), refPointPos, staffPos);
-		fPointTransfo.setMLA(true);
-	}
-	else
-		fPointTransfo.setMLA(false);
-
-	TReal xSt = staffPos.getX().getMetresValue();
-	TReal ySt = staffPos.getY().getMetresValue();
-
-	TReal xTg = refPointPos.getX().getMetresValue();
-	TReal yTg = refPointPos.getY().getMetresValue();
-
-	calcMeas = dist(xSt, ySt, xTg, yTg) - dhor.target.dhorCorrectionValue.getMetresValue();
-
-	if (isZero(calcMeas))
-	{
-		generateContributionError("TContributionGenerator::getHorDistContrib: Division by zero because x and y coordinates of station and target are identical or the "
-								  "correction matches the distance defined by the coordinates. Points: "
-			+ getNameAndLine(*referencePoint) + " and " + getNameAndLine(*dhor.targetPos));
-	}
-
-	TReal a, b, c;
-	a = -(xTg - xSt) / calcMeas; // xRp coefficient
-	b = -(yTg - ySt) / calcMeas; // yRp coefficient
-	c = 0.0; // zRp coefficient
-
-	// Staff can be defined anywhere, get point contributions and transformations contributions
-	staffContrib = getPointContributions(staffPTLor2RootTrafo, a, b, c);
-	addTransformationsContributions(staffPTLor2RootTrafo, dhor.targetPos->getEstimatedValue(), a, b, c, staffTransfContributions);
-
-	// Reference point can be defined anywhere, get point contributions and transformations contributions
-	referencePTContrib = getPointContributions(refPTLor2RootTrafo, -a, -b, -c);
-	addTransformationsContributions(refPTLor2RootTrafo, referencePoint->getEstimatedValue(), -a, -b, -c, referencePTTransfContributions);
-
-	// Variance calculation
-	TReal variance = pow2q(dhor.target.sigmaDHor.getMetresValue() + dhor.getDistance().getKMetresValue() * dhor.target.ppmDHor);
-
-	HorDistContribLEVEL contrib = {calcMeas, staffContrib, referencePTContrib, staffTransfContributions, referencePTTransfContributions, variance};
-
-	return contrib;
-}
-
-// DLEV contributions
-DLEVContrib TContributionsGenerator::getDLEVContrib(const TLEVEL &levelInstr, const TDLEV &dlev)
-{
-	TReal collAngl = levelInstr.instrument.collAngleAdjustable->getEstimatedValue().getRadiansValue(); // collimination angle in rads
-	TReal cdz = dlev.target.distCorrectionValue.getMetresValue(); // distance correction value
-	TReal tgHeight = dlev.target.staffHt.getMetresValue(); // Target Height
-	TReal dRef = levelInstr.fMeasuredPlane->getRefPtDistEstimatedValue().getMetresValue(); // Distance of the reference point from the plane
-
-	TPositionVector referencePoint = levelInstr.fMeasuredPlane->getReferencePoint()->getEstimatedValue();
+	// get all the points in the root frame
+	TPositionVector referencePointPosition = levelInstr.fMeasuredPlane->getReferencePoint()->getEstimatedValue();
 	const TLOR2LOR &refPTLor2RootTrafo = fPointTransfo.getLORTransformation(
 		levelInstr.fMeasuredPlane->getReferencePoint()->getFrameTreePosition(), fPointTransfo.getTree()->begin());
-	refPTLor2RootTrafo.transform(referencePoint);
+	refPTLor2RootTrafo.transform(referencePointPosition);
 
-	TPositionVector staffPosition = dlev.targetPos->getEstimatedValue(); // this Target / Levelling Staff / SCALE assumed to be in ROOT!!!!!
+	TPositionVector staffPosition = dlev.targetPos->getEstimatedValue();
 	const TLOR2LOR &staffPTLor2RootTrafo = fPointTransfo.getLORTransformation(dlev.targetPos->getFrameTreePosition(), fPointTransfo.getTree()->begin());
 	staffPTLor2RootTrafo.transform(staffPosition);
+
+	// get all the corrections
+	const TReal collAngl = levelInstr.instrument.collAngleAdjustable->getEstimatedValue().getRadiansValue(); // Collimation Angle
+	const TReal tanColl = tanq(collAngl);
+	const TReal secantSquaredColl = 1.0 + pow2q(tanColl);
+	TReal cdz = dlev.target.distCorrectionValue.getMetresValue(); // Correction on the reading
+	TReal tgHeight = dlev.target.staffHt.getMetresValue(); // Target Height
+	TReal dRef = levelInstr.fMeasuredPlane->getRefPtDistEstimatedValue().getMetresValue(); // Instrument Height over the point
+
+	// Local vertical at the staff position, expressed in CCS (identity in OLOC).
+	TFreeVector staffVerticalVector = fPointTransfo.getLocalVerticalInCCS(dlev.targetPos->getName(), staffPosition);
 
 	// If not OLOC => contributions calculated in MLA of the station, otherwise in ROOT of the tree.
 	if (fPointTransfo.getRefFrame() != TRefSystemFactory::ERefFrame::kLocalRefFrame)
 	{
-		fPointTransfo.transformPointsToMLASystem(levelInstr.fMeasuredPlane->getReferencePoint()->getName(), referencePoint, staffPosition);
+		// Transform the local vertical into the station MLA
+		fPointTransfo.transformVectorToMLASystem(levelInstr.fMeasuredPlane->getReferencePoint()->getName(), referencePointPosition, staffVerticalVector);
+		staffVerticalVector.normalize();
+
+		// Transform the target point in the station MLA
+		fPointTransfo.transformPointsToMLASystem(levelInstr.fMeasuredPlane->getReferencePoint()->getName(), referencePointPosition, staffPosition);
 		fPointTransfo.setMLA(true);
 	}
 	else
+	{
 		fPointTransfo.setMLA(false);
+	}
 
-	TReal dTg = sqrtq(pow2q(staffPosition.getX().getMetresValue() - referencePoint.getX().getMetresValue())
-		+ pow2q(staffPosition.getY().getMetresValue() - referencePoint.getY().getMetresValue()));
-	TReal calcMeas = referencePoint.getZ().getMetresValue() - staffPosition.getZ().getMetresValue() + dRef - cdz - dTg * tanq(collAngl) - tgHeight;
+	// In MLA the reference point is at the origin; in OLOC these are root-frame coords.
+	TReal xSt = referencePointPosition.getX().getMetresValue();
+	TReal ySt = referencePointPosition.getY().getMetresValue();
+	// vz < 1 in non-OLOC because the staff local vertical is not aligned with the MLA Z-axis.
+	TReal vz = staffVerticalVector.getZ().getMetresValue();
 
-	// Station can be defined anywhere, get point contributions and transformations contributions
-	TFreeVector staffContrib = getPointContributions(staffPTLor2RootTrafo, 0, 0, -1);
+	if (std::abs(vz) < nullLimit)
+	{
+		generateContributionError("TContributionGenerator::getDLEVContribCombined: No intersection found between the horizontal plane and the vertical vector at the "
+								  "level of the target. Points: "
+			+ getNameAndLine(*levelInstr.fMeasuredPlane->getReferencePoint()) + " and " + getNameAndLine(*dlev.targetPos));
+	}
+
+	// Intersect the staff vertical with the horizontal plane at instrument height to get the horizontal distance.
+	// The collimation tilt is then applied to that distance. For leveling, epsilon is small so this is accurate.
+	TReal scale0 = (dRef - staffPosition.getZ().getMetresValue()) / vz;
+	TPositionVector intersection0 = staffPosition + staffVerticalVector * scale0;
+
+	TReal xTgInPlane = intersection0.getX().getMetresValue();
+	TReal yTgInPlane = intersection0.getY().getMetresValue();
+
+	TReal dhorGeom = dist(xSt, ySt, xTgInPlane, yTgInPlane);
+
+	TReal dx = xSt - xTgInPlane;
+	TReal dy = ySt - yTgInPlane;
+
+	// DLEV observation equation. The division by vz converts the working-frame height difference
+	// to the staff reading length (vz = 1 in OLOC).
+	TReal calcMeas = (referencePointPosition.getZ().getMetresValue() + dRef - dhorGeom * tanColl - staffPosition.getZ().getMetresValue()) / vz - (cdz + tgHeight);
+
+	// Partial derivatives of calcMeas w.r.t. the horizontal coords of staff/refPt.
+	TReal a = 0;
+	TReal b = 0;
+	if (dhorGeom > nullLimit)
+	{
+		// not an error if station and target share the same horizontal position
+		a = -dx * tanColl / (dhorGeom * vz);
+		b = -dy * tanColl / (dhorGeom * vz);
+	}
+	TReal c = 1 / vz;
+
+	// staff point contribution
+	TFreeVector staffContrib = getPointContributions(staffPTLor2RootTrafo, -a, -b, -c);
 	std::vector<std::pair<TAdjustableHelmertTransformation, TransformationContrib>> staffTransfContributions;
-	addTransformationsContributions(staffPTLor2RootTrafo, dlev.targetPos->getEstimatedValue(), 0, 0, -1, staffTransfContributions);
+	addTransformationsContributions(staffPTLor2RootTrafo, dlev.targetPos->getEstimatedValue(), -a, -b, -c, staffTransfContributions);
 
-	// Target can be defined anywhere, get point contributions and transformations contributions
-	TFreeVector referencePTContrib = getPointContributions(refPTLor2RootTrafo, 0, 0, 1);
+	// reference point contribution
+	TFreeVector referencePTContrib = getPointContributions(refPTLor2RootTrafo, a, b, c);
 	std::vector<std::pair<TAdjustableHelmertTransformation, TransformationContrib>> referencePTTransfContributions;
-	addTransformationsContributions(refPTLor2RootTrafo, levelInstr.fMeasuredPlane->getReferencePoint()->getEstimatedValue(), 0, 0, 1, referencePTTransfContributions);
+	addTransformationsContributions(refPTLor2RootTrafo, levelInstr.fMeasuredPlane->getReferencePoint()->getEstimatedValue(), a, b, c, referencePTTransfContributions);
 
-	TReal collAngleContrib = -dTg * (1.0 + powq(tanq(collAngl), 2));
-	TReal fRefPtDistCont = 1.0;
+	TReal collAngleContrib = -dhorGeom * secantSquaredColl / vz;
+	TReal fRefPtDistCont = c; // d(calcMeas)/d(dRef) = 1/vz
 
-	TReal variance = pow2q(dlev.target.sigmaD.getMetresValue() + dTg / 1000 * dlev.target.ppmD.getMetresValue()) + pow2q(dlev.target.sigmaStaffHt.getMetresValue())
-		+ pow2q(levelInstr.instrument.sigmaInstrHeight.getMetresValue()) + pow2q(dlev.target.sigmaDCorr.getMetresValue());
+	// sigmaInstrHeight is in MLA Z-units; d(calcMeas)/d(IH) = 1/vz so propagate through 1/vz.
+	TReal varIH = 0.0;
+	if (levelInstr.ihfix)
+		varIH = pow2q(levelInstr.instrument.sigmaInstrHeight.getMetresValue() / vz);
+	TReal variance = pow2q(dlev.target.sigmaD.getMetresValue() + dhorGeom / 1000 * dlev.target.ppmD.getMetresValue()) + pow2q(dlev.target.sigmaStaffHt.getMetresValue())
+		+ varIH + pow2q(dlev.target.sigmaDCorr.getMetresValue());
 
 	DLEVContrib dlevContrib = {calcMeas, staffContrib, referencePTContrib, staffTransfContributions, referencePTTransfContributions, fRefPtDistCont, collAngleContrib, variance};
-	return dlevContrib;
+
+	HorDistContribLEVEL dhorContrib;
+	if (dlev.dhor)
+	{
+		// obs_DH and DHDCOR are both along the collimation direction (slant distance model).
+		if (dhorGeom <= nullLimit)
+		{
+			generateContributionError(
+				"TContributionGenerator::getDLEVContribCombined: Division by zero because x and y coordinates of station and target are identical. Points: "
+				+ getNameAndLine(*levelInstr.fMeasuredPlane->getReferencePoint()) + " and " + getNameAndLine(*dlev.dhor->targetPos));
+		}
+		const TReal cosColl = cosq(collAngl);
+		TReal calcMeasDhor = dhorGeom / cosColl - dlev.dhor->target.dhorCorrectionValue.getMetresValue();
+		TReal vx = staffVerticalVector.getX().getMetresValue();
+		TReal vy = staffVerticalVector.getY().getMetresValue();
+
+		// Partial derivatives of the slant distance w.r.t. target and station coordinates.
+		// cDhor is nonzero only in non-OLOC (P = 0 in OLOC).
+		const TReal horizontalProjection = dx * vx + dy * vy;
+		TReal dhorDenominator = dhorGeom * cosColl;
+		TReal aDhor = -dx / dhorDenominator;
+		TReal bDhor = -dy / dhorDenominator;
+		TReal cDhor = horizontalProjection / (dhorDenominator * vz);
+
+		// staff contributions for DHOR
+		TFreeVector staffContribDhor(TCoordSysFactory::k3DCartesian);
+		std::vector<std::pair<TAdjustableHelmertTransformation, TransformationContrib>> staffTransfContributionsDhor;
+		staffContribDhor = getPointContributions(staffPTLor2RootTrafo, aDhor, bDhor, cDhor);
+		addTransformationsContributions(staffPTLor2RootTrafo, dlev.targetPos->getEstimatedValue(), aDhor, bDhor, cDhor, staffTransfContributionsDhor);
+
+		// reference point contributions for DHOR
+		TFreeVector referencePTContribDhor(TCoordSysFactory::k3DCartesian);
+		std::vector<std::pair<TAdjustableHelmertTransformation, TransformationContrib>> referencePTTransfContributionsDhor;
+		referencePTContribDhor = getPointContributions(refPTLor2RootTrafo, -aDhor, -bDhor, -cDhor);
+		addTransformationsContributions(refPTLor2RootTrafo, levelInstr.fMeasuredPlane->getReferencePoint()->getEstimatedValue(), -aDhor, -bDhor, -cDhor, referencePTTransfContributionsDhor);
+
+		// IH derivative for DHOR; zero in OLOC.
+		TReal fRefPtDistContDhor = -cDhor;
+
+		// Collimation angle derivative: intersection shift term plus direct cosine term. DHDCOR is treated as exact.
+		const TReal intersectionShiftTerm = horizontalProjection * secantSquaredColl / vz;
+		const TReal dhorTangentTerm = dhorGeom * tanColl;
+		const TReal dhorCollAngleContrib = (intersectionShiftTerm + dhorTangentTerm) / cosColl;
+
+		// Variance: obs_DH reading precision plus IH uncertainty (nonzero only in non-OLOC with IHFIX+IHSE).
+		// DHDCOR has no sigma field and is treated as exact.
+		TReal varIHDhor = 0.0;
+		if (levelInstr.ihfix)
+			varIHDhor = pow2q(cDhor * levelInstr.instrument.sigmaInstrHeight.getMetresValue());
+		TReal varianceDhor = pow2q(dlev.dhor->target.sigmaDHor.getMetresValue() + calcMeasDhor / 1000 * dlev.dhor->target.ppmDHor) + varIHDhor;
+		dhorContrib = {calcMeasDhor, staffContribDhor, referencePTContribDhor, staffTransfContributionsDhor, referencePTTransfContributionsDhor, fRefPtDistContDhor,
+			dhorCollAngleContrib, varianceDhor};
+	}
+	return {dlevContrib, dhorContrib};
 }
 
 // ECHO contribution
@@ -1010,7 +1062,7 @@ ECHOContrib TContributionsGenerator::getECHOContrib(const TECHOROM &echoROM, con
 	TReal thetaContrib = sinq(theta) * (stationPoint.getX() - referencePoint.getX()).getMetresValue() + cosq(theta) * (stationPoint.getY() - referencePoint.getY()).getMetresValue();
 
 	TReal refPtDistContrib = 1.0;
-	TReal obsVariance = pow2q(echo.target.sigmaD + echo.getDistance() / 1000 * echo.target.ppmD) + pow2q(echo.target.sigmaInstrCentering);
+	TReal obsVariance = pow2q(echo.target.sigmaD + calcMeas / 1000 * echo.target.ppmD) + pow2q(echo.target.sigmaInstrCentering);
 
 	ECHOContrib echoContrib = {calcMeas, stationContrib, thetaContrib, refPtDistContrib, stationTransfContributions, obsVariance};
 	return echoContrib;
@@ -1057,7 +1109,7 @@ ScaleMeasContrib TContributionsGenerator::getECVEContrib(const TECVEROM &ecveROM
 
 	// TReal linePointContrib = -1.0;
 
-	TReal obsVariance = pow2q(ecve.target.sigmaD + ecve.getDistance() / 1000 * ecve.target.ppmD) + pow2q(ecve.target.sigmaInstrCentering);
+	TReal obsVariance = pow2q(ecve.target.sigmaD + calcMeas / 1000 * ecve.target.ppmD) + pow2q(ecve.target.sigmaInstrCentering);
 
 	ScaleMeasContrib ecspContrib = {calcMeas, stationContrib, pointLineContrib, stationTransfContributions, pointLineTransfContributions, obsVariance};
 	return ecspContrib;
@@ -1134,12 +1186,12 @@ ECSPContrib TContributionsGenerator::getECSPContrib(const TECSPROM &ecspROM, con
 	TFreeVector pointLineContrib2 = getPointContributions(linePTLor2RootTrafo2, d, e, f);
 	addTransformationsContributions(linePTLor2RootTrafo2, ecsp.targetPos->getEstimatedValue(), d, e, f, pointLineTransfContributions2);
 
+	TReal calcMeas = div / D - ecsp.target.distCorrectionValue;
 	// Variance calculation
-	TReal varM = pow2q(ecsp.target.sigmaD + ecsp.getDistance() / 1000 * ecsp.target.ppmD);
+	TReal varM = pow2q(ecsp.target.sigmaD + calcMeas / 1000 * ecsp.target.ppmD);
 	TReal obsVariance = varM + (pow2q((linePoint2.getX() - linePoint1.getX()) / D) + pow2q((linePoint2.getY() - linePoint1.getY()) / D)) * pow2q(ecsp.target.sigmaInstrCentering);
 
-	TReal calcmeas = div / D - ecsp.target.distCorrectionValue;
-	ECSPContrib ecspContrib = {calcmeas, stationContrib, pointLineContrib1, pointLineContrib2, stationTransfContributions, pointLineTransfContributions1,
+	ECSPContrib ecspContrib = {calcMeas, stationContrib, pointLineContrib1, pointLineContrib2, stationTransfContributions, pointLineTransfContributions1,
 		pointLineTransfContributions2, obsVariance};
 	return ecspContrib;
 }
@@ -1180,21 +1232,9 @@ DVERContrib TContributionsGenerator::getDVERContrib(const TDVER &dver)
 		fPointTransfo.set2MLATransformation(target);
 		fPointTransfo.transformMLA2CGRF(targetC); // transform to CGRF
 
-		if (fPointTransfo.getRefFrame() == TRefSystemFactory::ERefFrame::kCERNXYHsSphereSPS)
-		{
-			TXYH2CCS::CCS2XYHs(station);
-			TXYH2CCS::CCS2XYHs(target);
-		}
-		else if (fPointTransfo.getRefFrame() == TRefSystemFactory::ERefFrame::kCernXYHg00Machine)
-		{
-			TXYH2CCS::CCS2XYHg2000Machine(station);
-			TXYH2CCS::CCS2XYHg2000Machine(target);
-		}
-		else if (fPointTransfo.getRefFrame() == TRefSystemFactory::ERefFrame::kCernXYHg85Machine)
-		{
-			TXYH2CCS::CCS2XYHg1985Machine(station);
-			TXYH2CCS::CCS2XYHg1985Machine(target);
-		}
+		TXYH2CCS::CCS2XYH(station, fPointTransfo.getGeoid());
+		TXYH2CCS::CCS2XYH(target, fPointTransfo.getGeoid());
+
 		/*IMPORTANT ENABLE CGRF, APPLIES IN POINT AND TRANSFORMATION CONTRIBUTIONS*/
 		fPointTransfo.setCGRF(true);
 		// Calculating the distance meas
@@ -1253,8 +1293,8 @@ AnglMeasContrib TContributionsGenerator::getOrieContrib(const TORIEROM &orieROM,
 	// Calculated measurement value
 	TAngle calcMeas = TAngle::aTan2((xTg - xSt), (yTg - ySt)) - orieROM.fConstantAngle;
 
-	TReal dist2 = pow2q(dist(xSt, ySt, xTg, yTg));
-	if (dist2 < nullLimit)
+	TReal distXY2 = pow2q(dist(xSt, ySt, xTg, yTg));
+	if (distXY2 < nullLimit)
 	{
 		generateContributionError(
 			"TContributionGenerator::getOrieContrib: Division by zero because station and target are identical or have identical x and y coordinates. Points: "
@@ -1262,8 +1302,8 @@ AnglMeasContrib TContributionsGenerator::getOrieContrib(const TORIEROM &orieROM,
 	}
 
 	TReal a, b, c; // station's contributions coefficients (negative values of these give the target coefficients)
-	a = (-LITERAL(1.0) * (yTg - ySt)) / dist2; // xSt coefficient
-	b = (xTg - xSt) / dist2; // ySt coefficient
+	a = (-LITERAL(1.0) * (yTg - ySt)) / distXY2; // xSt coefficient
+	b = (xTg - xSt) / distXY2; // ySt coefficient
 	c = 0.0; // zSt coefficient
 
 	TReal v0Contrib = 0.0; // no V0 parameter for a gyro theodolithe
@@ -1287,7 +1327,8 @@ AnglMeasContrib TContributionsGenerator::getOrieContrib(const TORIEROM &orieROM,
 		-abc.getZ().getMetresValue(), targetTransfContributions);
 
 	// Variance calculation
-	TReal variance = pow2q(orie.target.sigmaAngl.getRadiansValue()) + (1.0 / (dist2)) * (pow2q(orieROM.instrument.sigmaInstrCentering) + pow2q(orie.target.sigmaTargetCentering));
+	// A lateral centring error e turns the azimuth by e / distXY
+	TReal variance = pow2q(orie.target.sigmaAngl.getRadiansValue()) + (pow2q(orieROM.instrument.sigmaInstrCentering) + pow2q(orie.target.sigmaTargetCentering)) / distXY2;
 
 	AnglMeasContrib contrib = {calcMeas, coordContribStation, coordContribTarget, stationTransfContributions, targetTransfContributions, hiContrib, v0Contrib, variance};
 	return contrib;
@@ -1377,6 +1418,9 @@ OBSXYZContrib TContributionsGenerator::getOBSXYZContrib(const TOBSXYZ &OBSXYZ)
 	const TLOR2LOR &obsPoint2ObsTrafo = fPointTransfo.getLORTransformation(OBSXYZ.station->getFrameTreePosition(), OBSXYZ.positionInTree); // Transform to frame from which the point is observed
 	obsPoint2ObsTrafo.transform(obsPoint);
 
+	Eigen::Vector3d obsVariance;
+	obsVariance << pow2q(OBSXYZ.getXObservedStDev()), pow2q(OBSXYZ.getYObservedStDev()), pow2q(OBSXYZ.getZObservedStDev());
+
 	// point transformed to observation frame minus observation (misclosure)
 	TFreeVector misclosure = obsPoint - obs;
 
@@ -1393,46 +1437,38 @@ OBSXYZContrib TContributionsGenerator::getOBSXYZContrib(const TOBSXYZ &OBSXYZ)
 	fPointTransfo.setMLA(false);
 	addTransformationsContributions3D(obsPoint2ObsTrafo, OBSXYZ.station->getEstimatedValue(), unitX, unitY, unitZ, transfContributions);
 
-	return {coordContribObsPoint, transfContributions, misclosure};
+	return {obsPoint, obsVariance, coordContribObsPoint, transfContributions, misclosure};
 }
 
 /*
- * Private Template Helper Function to Eliminate Code Duplication
- * 
- * This helper function contains all the common logic between getINCLYContrib and getROLLYContrib,
- * eliminating code duplication completely. It takes the measurement objects directly and 
- * extracts the required information internally, keeping the interface clean and simple.
- * 
+ * Private Template Helper Function for Common Inclinometer Logic
+ *
+ * This helper function contains the common logic between getINCLYContrib and getROLLYContrib:
+ * transforming the local vertical from root into the station frame and applying the reference
+ * angle rotation. It then dispatches to the model-specific function (addINCLYContribution or
+ * addROLLYContribution) which computes the calculated measurement, observation variance,
+ * gradients and transformation contributions.
+ *
  * @param inclST: Station/ROM object (TINCLYROM or TROLLYROM)
  * @param incl: Individual measurement object (TINCLY or TROLLY)
  *               The mathematical model is automatically deduced from the template type:
  *               - TINCLY uses arcsin model
  *               - TROLLY uses atan2 model
- * 
- * @return INCLContrib structure with calculated measurement and transformation contributions
+ *
+ * @return INCLContrib structure with calculated measurement, transformation contributions and obsVariance
  */
 template<typename TROM, typename TMeas>
-INCLContrib TContributionsGenerator::getINCLContribHelper(const TROM& inclST, const TMeas& incl)
+INCLContrib TContributionsGenerator::getINCLContribHelper(const TROM &inclST, const TMeas &incl)
 {
-	// Deduce the mathematical model from the template type
-	bool useArcsinModel = std::is_same_v<TMeas, TINCLY>;
-	
-	// Extract all needed parameters for better readability
-	const TPositionVector& targetPos = incl.targetPos->getEstimatedValue();
-	const TDataTreeIterator& targetFramePos = incl.targetPos->getFrameTreePosition();
-	const TDataTreeIterator& stationFramePos = inclST.positionInTree;
-	const TAngle& angleCorrectionValue = incl.target.angleCorrectionValue;
-	const TAngle& refAngleCorrectionValue = incl.target.refAngleCorrectionValue;
-	const TAngle& sigmaAngl = incl.target.sigmaAngl;
-	const TAngle& sigmaPpm = incl.target.sigmaPpm;
-	const TAngle& sigmaCorrectionValue = incl.target.sigmaCorrectionValue;
-	const TAngle& refSigmaCorrectionValue = incl.target.refSigmaCorrectionValue;
+	const TPositionVector &targetPos = incl.targetPos->getEstimatedValue();
+	const TDataTreeIterator &targetFramePos = incl.targetPos->getFrameTreePosition();
+	const TDataTreeIterator &stationFramePos = inclST.positionInTree;
 
 	fPointTransfo.setMLA(false);
 
 	// Transform the point of measure to the Root frame
-	TPositionVector stationPos = targetPos; // get the position of the station
-	const TLOR2LOR &ptLor2RootTrafo = fPointTransfo.getLORTransformation(targetFramePos, fPointTransfo.getTree()->begin()); // Transformation from "STATION FRAME" to "ROOT"
+	TPositionVector stationPos = targetPos;
+	const TLOR2LOR &ptLor2RootTrafo = fPointTransfo.getLORTransformation(targetFramePos, fPointTransfo.getTree()->begin());
 	ptLor2RootTrafo.transform(stationPos);
 
 	// Creating the Local Vertical vector (no change if OLOC)
@@ -1449,86 +1485,31 @@ INCLContrib TContributionsGenerator::getINCLContribHelper(const TROM& inclST, co
 	TFreeVector stationVRoot(stationV);
 
 	// Transform the local vertical in the station LOR
-	const TLOR2LOR &vert2stTrafo = fPointTransfo.getLORTransformation(fPointTransfo.getTree()->begin(), stationFramePos); // Trafo from from CCS LOR to station's LOR
+	const TLOR2LOR &vert2stTrafo = fPointTransfo.getLORTransformation(fPointTransfo.getTree()->begin(), stationFramePos);
 	vert2stTrafo.transform(stationV);
 
-	// Normalize the local vertical vector
-	stationV.normalize();
+	// Apply reference angle rotation about Y axis
+	TRotationMatrix referenceAngleRotation(TRotationMatrix::ERotationType::kRxyz, 0, incl.target.refAngleCorrectionValue, 0);
+	TFreeVector stationVTransformed = referenceAngleRotation.inverse() * stationV;
 
-	// Compute the calcMeas using the appropriate mathematical model
-	TReal XSt = stationV.getX().getMetresValue();
-	TReal ZSt = stationV.getZ().getMetresValue();
-	
-	// Check for degenerate case: both XSt and ZSt are near zero (Y-axis aligned with local vertical)
-	if (isZero(XSt) && isZero(ZSt)) {
-		std::string errorMsg = "Cannot compute the contribution for this observation";
-		// Add observation identification if available
-		if (incl.targetPos) {
-			errorMsg += " (target: " + incl.targetPos->getName() + ")";
-		}
-		errorMsg += " because the Y axis of this frame is close to the local vertical at this position";
-		throw std::logic_error(errorMsg);
-	}
-	
-	TAngle calcMeas;
-	
-	if (useArcsinModel) {
-		// INCLY model: arcsin(X/|V|)
-		calcMeas = TAngle(std::asin(XSt)) + angleCorrectionValue + refAngleCorrectionValue;
-	} else {
-		// ROLLY model: atan2(X, Z)
-		calcMeas = TAngle::aTan2(XSt, ZSt) + angleCorrectionValue + refAngleCorrectionValue;
-	}
+	Eigen::Vector3d locVert = stationVTransformed.toRealVector();
 
-	// Compute the variance of the observation
-	TReal obsVariance = pow2q(sigmaAngl.getRadiansValue() + sigmaPpm.getRadiansValue())
-		+ pow2q(sigmaCorrectionValue.getRadiansValue()) + pow2q(refSigmaCorrectionValue.getRadiansValue());
-
-	// Call the appropriate model-specific contribution function (as in original code)
-	Eigen::Vector3d locVert = stationV.toRealVector();
-	if (useArcsinModel) {
-		return {calcMeas, addINCLYContribution(vert2stTrafo, stationVRoot, locVert), obsVariance};
-	} else {
-		return {calcMeas, addROLLYContribution(vert2stTrafo, stationVRoot, locVert), obsVariance};
-	}
+	bool useArcsinModel = std::is_same_v<TMeas, TINCLY>;
+	if (useArcsinModel)
+		return addINCLYContribution(vert2stTrafo, stationVRoot, locVert, incl.target);
+	else
+		return addROLLYContribution(vert2stTrafo, stationVRoot, locVert, incl.target);
 }
 
-
-/*
- * CRITICAL FUNCTION: INCLY Mathematical Model Implementation
- * 
- * This function implements the NEW arcsin-based mathematical model for inclinometer measurements.
- * Core Formula: calcMeas = arcsin(XStNormalized) + angleCorrection + refAngleCorrection
- * Where:
- * - XStNormalized = XSt / |V| = XSt / sqrt(X^2 + Y^2 + Z^2)
- */
 INCLContrib TContributionsGenerator::getINCLYContrib(const TINCLYROM &inclST, const TINCLY &incly)
 {
-	// Use the unified helper function (arcsin model automatically deduced from TINCLY type)
 	return getINCLContribHelper(inclST, incly);
 }
 
-/*
- * CRITICAL FUNCTION: ROLLY Mathematical Model Implementation
- * 
- * This function implements the LEGACY atan2-based mathematical model for inclinometer measurements.
- * It maintains backward compatibility with existing systems while providing a proven,
- * well-tested approach for traditional inclinometer applications.
- * 
- * Core Formula: calcMeas = atan2(XSt, ZSt) + angleCorrection + refAngleCorrection
- * 
- * Where:
- * - XSt: X component of the local vertical vector in station frame
- * - ZSt: Z component of the local vertical vector in station frame
- * - atan2(X,Z) provides the angle from the Z-axis to the (X,Z) point
- */
 INCLContrib TContributionsGenerator::getROLLYContrib(const TROLLYROM &rollyST, const TROLLY &rolly)
 {
-	// Use the unified helper function (atan2 model automatically deduced from TROLLY type)
 	return getINCLContribHelper(rollyST, rolly);
 }
-
-
 
 ////ECWS contribution
 ECWSContrib TContributionsGenerator::getECWSContrib(const TECWSROM &ecwsROM, const TECWS &ecws)
@@ -1550,12 +1531,7 @@ ECWSContrib TContributionsGenerator::getECWSContrib(const TECWSROM &ecwsROM, con
 	if (refFrame != TRefSystemFactory::ERefFrame::kLocalRefFrame)
 	{
 		wsPos.setCoordSys(TCoordSysFactory::k2DPlusH);
-		if (fPointTransfo.getRefFrame() == TRefSystemFactory::ERefFrame::kCernXYHg00Machine)
-			TXYH2CCS::XYHg2000Machine2CCS(wsPos);
-		else if (fPointTransfo.getRefFrame() == TRefSystemFactory::ERefFrame::kCernXYHg85Machine)
-			TXYH2CCS::XYHg1985Machine2CCS(wsPos);
-		else
-			TXYH2CCS::XYHs2CCS(wsPos);
+		TXYH2CCS::XYH2CCS(wsPos, fPointTransfo.getGeoid());
 	}
 
 	// Target must be defined in the frame where the WPS sensor is
@@ -1625,25 +1601,24 @@ ECWIContrib TContributionsGenerator::getECWIContrib(const TECWIROM &ecwiROM, con
 	TTransformation secondWire2FirstWire;
 	secondWire2FirstWire.setTransformation(wireDRefX, 0, wireDRefZ, wireSlope, 0, 0, 1);
 	TTransformation firstWire2SecondWire = secondWire2FirstWire.getInversedTransformation();
+	TTransformation secondWire2Root = firstWire2Root * secondWire2FirstWire;
 
-	// Construct the wire objects defined in the secondWire frame
-	TPositionVector wireZero(0, 0, 0, TCoordSysFactory::k3DCartesian); // The oigin of the secondWire frame
-	TFreeVector wireY(0, 1, 0, TCoordSysFactory::k3DCartesian); // The orientation vector of the wire along the secondWire Y-axis
+	// Construct the wire objects defined in the secondWire frame and express them in the root frame
+	TPositionVector wireZeroRoot(0, 0, 0, TCoordSysFactory::k3DCartesian); // The oigin of the secondWire frame
+	TFreeVector wireYRoot(0, 1, 0, TCoordSysFactory::k3DCartesian); // The orientation vector of the wire along the secondWire Y-axis
+	secondWire2Root.transform(wireZeroRoot);
+	secondWire2Root.transform(wireYRoot);
 
 	/// First step : compute the modeled observation in the station frame without the SAG
 	// Express the wire parameters in the station frame
+	TPositionVector wireZeroStation = wireZeroRoot;
+	TFreeVector wireYStation = wireYRoot;
+	Root2StLorTrafo.transform(wireZeroStation);
+	Root2StLorTrafo.transform(wireYStation);
 
-	secondWire2FirstWire.transform(wireZero);
-	firstWire2Root.transform(wireZero);
-	Root2StLorTrafo.transform(wireZero);
-
-	secondWire2FirstWire.transform(wireY);
-	firstWire2Root.transform(wireY);
-	Root2StLorTrafo.transform(wireY);
-
-	// Compute the intersection with the X and Z vectors
+	// Compute the intersection with the X and Z vectors, the wire being expressed in the frame of the point
 	TFreeVector XZPlaneNormal(0, 1, 0, TCoordSysFactory::k3DCartesian);
-	auto projPointOnWire = [&ecwiROM, &wireY, &wireZero, &XZPlaneNormal](const TPositionVector &stPoint2Project) {
+	auto projPointOnWire = [&ecwiROM, &XZPlaneNormal](const TPositionVector &stPoint2Project, const TPositionVector &wireZero, const TFreeVector &wireY) {
 		TReal numerator = (TFreeVector(stPoint2Project) - TFreeVector(wireZero)).dot(XZPlaneNormal);
 		TReal denominator = wireY.dot(XZPlaneNormal);
 		if (abs(denominator) < nullLimit)
@@ -1655,7 +1630,7 @@ ECWIContrib TContributionsGenerator::getECWIContrib(const TECWIROM &ecwiROM, con
 	};
 
 	// Compute the projection of the station onto the wire in the station system
-	auto [projSt, projStNumerator, projStDenominator] = projPointOnWire(ecwi.targetPos->getEstimatedValue());
+	auto [projSt, projStNumerator, projStDenominator] = projPointOnWire(ecwi.targetPos->getEstimatedValue(), wireZeroStation, wireYStation);
 	TReal componentX = projSt.getX().getMetresValue();
 	TReal componentZ = projSt.getZ().getMetresValue();
 
@@ -1664,39 +1639,35 @@ ECWIContrib TContributionsGenerator::getECWIContrib(const TECWIROM &ecwiROM, con
 	// Intersect the wire in the anchor frames
 	TPositionVector A1 = ecwiROM.anchorPtFirst->getEstimatedValue();
 	TPositionVector A2 = ecwiROM.anchorPtSecond->getEstimatedValue();
-	StLor2RootTrafo.transform(wireY);
-	StLor2RootTrafo.transform(wireZero);
 
 	// Transformation needed
 	const TLOR2LOR &Root2AnchorFirstLorTrafo = fPointTransfo.getLORTransformation(fPointTransfo.getTree()->begin(), ecwiROM.anchorPtFirst->getFrameTreePosition());
-	const TLOR2LOR &AnchorFirstLor2AnchorSecondLorTrafo = fPointTransfo.getLORTransformation(
-		ecwiROM.anchorPtFirst->getFrameTreePosition(), ecwiROM.anchorPtSecond->getFrameTreePosition());
+	const TLOR2LOR &AnchorFirstLor2RootTrafo = fPointTransfo.getLORTransformation(ecwiROM.anchorPtFirst->getFrameTreePosition(), fPointTransfo.getTree()->begin());
+	const TLOR2LOR &Root2AnchorSecondLorTrafo = fPointTransfo.getLORTransformation(fPointTransfo.getTree()->begin(), ecwiROM.anchorPtSecond->getFrameTreePosition());
 	const TLOR2LOR &AnchorSecondLor2RootTrafo = fPointTransfo.getLORTransformation(ecwiROM.anchorPtSecond->getFrameTreePosition(), fPointTransfo.getTree()->begin());
 
 	// First Anchor
-	Root2AnchorFirstLorTrafo.transform(wireY);
-	Root2AnchorFirstLorTrafo.transform(wireZero);
-	auto [projA1, projA1Numerator, projA1Denominator] = projPointOnWire(A1);
+	TPositionVector wireZeroFirstAnchor = wireZeroRoot;
+	TFreeVector wireYFirstAnchor = wireYRoot;
+	Root2AnchorFirstLorTrafo.transform(wireYFirstAnchor);
+	Root2AnchorFirstLorTrafo.transform(wireZeroFirstAnchor);
+	auto [projA1, projA1Numerator, projA1Denominator] = projPointOnWire(A1, wireZeroFirstAnchor, wireYFirstAnchor);
 
 	// Second Anchor
-	AnchorFirstLor2AnchorSecondLorTrafo.transform(wireY);
-	AnchorFirstLor2AnchorSecondLorTrafo.transform(wireZero);
-	AnchorFirstLor2AnchorSecondLorTrafo.transform(projA1);
-	auto [projA2, projA2Numerator, projA2Denominator] = projPointOnWire(A2);
-
-	// put again the wire in the station Frame
-	AnchorSecondLor2RootTrafo.transform(wireY);
-	AnchorSecondLor2RootTrafo.transform(wireZero);
-	Root2StLorTrafo.transform(wireY);
-	Root2StLorTrafo.transform(wireZero);
+	TPositionVector wireZeroSecondAnchor = wireZeroRoot;
+	TFreeVector wireYSecondAnchor = wireYRoot;
+	Root2AnchorSecondLorTrafo.transform(wireYSecondAnchor);
+	Root2AnchorSecondLorTrafo.transform(wireZeroSecondAnchor);
+	auto [projA2, projA2Numerator, projA2Denominator] = projPointOnWire(A2, wireZeroSecondAnchor, wireYSecondAnchor);
 
 	// compute the SAG : need PA1, PA2 and PSt to be in the root frame
-	AnchorSecondLor2RootTrafo.transform(projA1);
+	AnchorFirstLor2RootTrafo.transform(projA1);
 	AnchorSecondLor2RootTrafo.transform(projA2);
-	StLor2RootTrafo.transform(projSt);
+	TPositionVector projStRoot = projSt;
+	StLor2RootTrafo.transform(projStRoot);
 
 	TFreeVector vectorL = projA2 - projA1;
-	TFreeVector vectorDi = projSt - projA1;
+	TFreeVector vectorDi = projStRoot - projA1;
 
 	// Handling the case where a station point is situates before the projected A1 on the wire
 	TReal scalar = vectorL.dot(vectorDi);
@@ -1714,26 +1685,26 @@ ECWIContrib TContributionsGenerator::getECWIContrib(const TECWIROM &ecwiROM, con
 
 	TReal ratioLength = factor * di / l;
 	TReal riOver100 = 4 * sag * (pow2(ratioLength) - ratioLength);
-
-	// Transform the SAG vector and associated precision in the station frame
-	TFreeVector sagVector(0, 0, riOver100, TCoordSysFactory::k3DCartesian);
-
 	TReal sigmaRiOver100 = 4 * ecwiROM.instrument.sigmaSagWire.getMetresValue() * (pow2(ratioLength) - ratioLength);
-	TFreeVector sigmaSagVector(0, 0, sigmaRiOver100, TCoordSysFactory::k3DCartesian);
+
+	// The SAG vector and its precision act along the vertical, the Z axis of the root frame
+	TFreeVector sagDirectionRoot(0, 0, 1, TCoordSysFactory::k3DCartesian);
 
 	// Express te local vertical  in the CCS if MLA is used, maximal SAG in the middle of the ancor points projected on the wire
 	if (fPointTransfo.getRefFrame() != TRefSystemFactory::ERefFrame::kLocalRefFrame)
 	{
 		TPositionVector averageAnchors = (TFreeVector(projA1) + TFreeVector(projA2)) * 0.5;
 		fPointTransfo.set2MLATransformation(averageAnchors);
-		fPointTransfo.transformMLA2CGRF(sagVector);
-		fPointTransfo.transformCGRF2CCS(sagVector);
-		fPointTransfo.transformMLA2CGRF(sigmaSagVector);
-		fPointTransfo.transformCGRF2CCS(sigmaSagVector);
+		fPointTransfo.transformMLA2CGRF(sagDirectionRoot);
+		fPointTransfo.transformCGRF2CCS(sagDirectionRoot);
 	}
+	const TFreeVector sagVectorRoot = sagDirectionRoot * riOver100;
 
-	Root2StLorTrafo.transform(sagVector);
-	Root2StLorTrafo.transform(sigmaSagVector);
+	// Transform the SAG vector and associated precision in the station frame
+	TFreeVector sagDirection = sagDirectionRoot;
+	Root2StLorTrafo.transform(sagDirection);
+	const TFreeVector sagVector = sagDirection * riOver100;
+	const TFreeVector sigmaSagVector = sagDirection * sigmaRiOver100;
 
 	/// CalcMeas
 	TReal dx = componentX - ecwi.targetPos->getEstimatedValue().getX().getMetresValue() + sagVector.getX().getMetresValue();
@@ -1748,37 +1719,40 @@ ECWIContrib TContributionsGenerator::getECWIContrib(const TECWIROM &ecwiROM, con
 	};
 
 	// Station contributions
-	TReal stYContribX = wireY.getX().getMetresValue() / projStDenominator;
-	TReal stYContribZ = wireY.getZ().getMetresValue() / projStDenominator;
-	TFreeVector stFirstEqContrib(-1, stYContribX, 0, TCoordSysFactory::k3DCartesian);
-	TFreeVector stSecondEqContrib(0, stYContribZ, -1, TCoordSysFactory::k3DCartesian);
+	TReal stYContribX = wireYStation.getX().getMetresValue() / projStDenominator;
+	TReal stYContribZ = wireYStation.getZ().getMetresValue() / projStDenominator;
+	const TFreeVector stFirstEqContrib(-1, stYContribX, 0, TCoordSysFactory::k3DCartesian);
+	const TFreeVector stSecondEqContrib(0, stYContribZ, -1, TCoordSysFactory::k3DCartesian);
+
+	// A displacement d of the wire, in the station frame, moves its intersection with the XZ plane of the station by
+	// d - wireY * d.y / wireY.y, the displacement plus a slide along the wire: it changes the observations like a displacement -d
+	// of the station
+	auto alongWire = [&stFirstEqContrib, &stSecondEqContrib](const TFreeVector &d) { return TEqContrib{-d.dot(stFirstEqContrib), -d.dot(stSecondEqContrib)}; };
 
 	// Compute SAG Contributions
 	TReal sagDeriv = 4 * (pow2(ratioLength) - ratioLength);
-	TFreeVector sagVectorDeriv(0, 0, sagDeriv, TCoordSysFactory::k3DCartesian);
-	Root2StLorTrafo.transform(sagVectorDeriv);
+	const TFreeVector sagVectorDeriv = sagDirection * sagDeriv;
 	TEqContrib sagContrib{sagVectorDeriv.getX().getMetresValue(), sagVectorDeriv.getZ().getMetresValue()};
 
 	// Compute dRefZ Contributions
 	TFreeVector dRefZContribWireZero(0, 0, 1, TCoordSysFactory::k3DCartesian);
 	firstWire2Root.transform(dRefZContribWireZero);
 	Root2StLorTrafo.transform(dRefZContribWireZero);
-	TEqContrib dRefZContrib{dRefZContribWireZero.getX().getMetresValue(), dRefZContribWireZero.getZ().getMetresValue()};
+	TEqContrib dRefZContrib = alongWire(dRefZContribWireZero);
 
 	// Compute dRefX Contributions
 	TFreeVector dRefXContribWireZero(1, 0, 0, TCoordSysFactory::k3DCartesian);
 	firstWire2Root.transform(dRefXContribWireZero);
 	Root2StLorTrafo.transform(dRefXContribWireZero);
-	TEqContrib dRefXContrib{dRefXContribWireZero.getX().getMetresValue(), dRefXContribWireZero.getZ().getMetresValue()};
+	TEqContrib dRefXContrib = alongWire(dRefXContribWireZero);
 
 	// Compute  Contributions
-	TPositionVector stationVector(componentX, ecwi.targetPos->getEstimatedValue().getY().getMetresValue(), componentZ, TCoordSysFactory::k3DCartesian);
-	StLor2RootTrafo.transform(stationVector);
+	TPositionVector stationVector = projStRoot;
 	root2FirstWire.transform(stationVector);
 	TFreeVector bearingContribVector(-sinq(wireBearing) * (stationVector.getX().getMetresValue()) + cosq(wireBearing) * stationVector.getY().getMetresValue(),
 		-cosq(wireBearing) * (stationVector.getX().getMetresValue()) - sinq(wireBearing) * stationVector.getY().getMetresValue(), 0, TCoordSysFactory::k3DCartesian);
 	Root2StLorTrafo.transform(bearingContribVector);
-	TEqContrib bearingContrib{bearingContribVector.getX().getMetresValue(), bearingContribVector.getZ().getMetresValue()};
+	TEqContrib bearingContrib = alongWire(bearingContribVector);
 
 	// Compute Slope Contributions
 	firstWire2SecondWire.transform(stationVector);
@@ -1786,25 +1760,30 @@ ECWIContrib TContributionsGenerator::getECWIContrib(const TECWIROM &ecwiROM, con
 		-cosq(wireSlope) * stationVector.getY().getMetresValue() - sinq(wireSlope) * stationVector.getZ().getMetresValue(), TCoordSysFactory::k3DCartesian);
 	firstWire2Root.transform(slopeContribVector);
 	Root2StLorTrafo.transform(slopeContribVector);
-	TEqContrib slopeContrib{slopeContribVector.getX().getMetresValue(), slopeContribVector.getZ().getMetresValue()};
+	TEqContrib slopeContrib = alongWire(slopeContribVector);
 
 	// Compute Tranformation contributions
 	std::vector<std::pair<TAdjustableHelmertTransformation, TransformationContrib>> TransfContributionsDx;
 	std::vector<std::pair<TAdjustableHelmertTransformation, TransformationContrib>> TransfContributionsDz;
-	TPositionVector transfoContrib(componentX + sagVector.getX().getMetresValue(), ecwi.targetPos->getEstimatedValue().getY().getMetresValue() + sagVector.getY().getMetresValue(),
-		componentZ + sagVector.getZ().getMetresValue(), TCoordSysFactory::k3DCartesian);
-	StLor2RootTrafo.transform(transfoContrib);
+	const TPositionVector transfoContrib = TFreeVector(projStRoot) + sagVectorRoot;
 	addTransformationsContributions(Root2StLorTrafo, transfoContrib, 1, 0, 0, TransfContributionsDx);
 	addTransformationsContributions(Root2StLorTrafo, transfoContrib, 0, 0, 1, TransfContributionsDz);
+	// The station frame moves the XZ plane of the station as well: the intersection slides along the straight wire
+	addTransformationsContributions(Root2StLorTrafo, projStRoot, 0, -stYContribX, 0, TransfContributionsDx);
+	addTransformationsContributions(Root2StLorTrafo, projStRoot, 0, -stYContribZ, 0, TransfContributionsDz);
 
-	// Compute the variances
-	TFreeVector sigmaWireVector(ecwiROM.instrument.sigmaWire, 0, ecwiROM.instrument.sigmaWire, TCoordSysFactory::k3DCartesian);
-	secondWire2FirstWire.transform(sigmaWireVector);
-	firstWire2Root.transform(sigmaWireVector);
-	Root2StLorTrafo.transform(sigmaWireVector);
+	// Compute the variances; the wire sigma acts independently along the X and the Z axis of the wire
+	TFreeVector sigmaWireX(ecwiROM.instrument.sigmaWire, 0, 0, TCoordSysFactory::k3DCartesian);
+	TFreeVector sigmaWireZ(0, 0, ecwiROM.instrument.sigmaWire, TCoordSysFactory::k3DCartesian);
+	for (TFreeVector *sigmaWireVector : {&sigmaWireX, &sigmaWireZ})
+	{
+		secondWire2Root.transform(*sigmaWireVector);
+		Root2StLorTrafo.transform(*sigmaWireVector);
+	}
+	const TEqContrib wireErrX = alongWire(sigmaWireX), wireErrZ = alongWire(sigmaWireZ);
 	TEqContrib varianceObs{
-		pow2(ecwi.target.sigmaX) + pow2(ecwi.target.sigmaInstrCenteringX) + pow2(sigmaSagVector.getX().getMetresValue()) + pow2(sigmaWireVector.getX().getMetresValue()),
-		pow2(ecwi.target.sigmaZ) + pow2(ecwi.target.sigmaInstrCenteringZ) + pow2(sigmaSagVector.getZ().getMetresValue()) + pow2(sigmaWireVector.getZ().getMetresValue())};
+		pow2(ecwi.target.sigmaX) + pow2(ecwi.target.sigmaInstrCenteringX) + pow2(sigmaSagVector.getX().getMetresValue()) + pow2(wireErrX.eqX) + pow2(wireErrZ.eqX),
+		pow2(ecwi.target.sigmaZ) + pow2(ecwi.target.sigmaInstrCenteringZ) + pow2(sigmaSagVector.getZ().getMetresValue()) + pow2(wireErrX.eqZ) + pow2(wireErrZ.eqZ)};
 
 	return {{dx, dz}, {stFirstEqContrib, stSecondEqContrib}, {bearingContrib.eqX, bearingContrib.eqZ}, {slopeContrib.eqX, slopeContrib.eqZ},
 		{dRefXContrib.eqX, dRefXContrib.eqZ}, {dRefZContrib.eqX, dRefZContrib.eqZ}, {sagContrib.eqX, sagContrib.eqZ}, TransfContributionsDx, TransfContributionsDz,
@@ -1816,118 +1795,76 @@ ECWIContrib TContributionsGenerator::getECWIContrib(const TECWIROM &ecwiROM, con
 //////////////////////////////////////////////////////////////////////
 UVECContrib TContributionsGenerator::getUVECContrib(const TCAM &camera, const TUVEC &uvec)
 {
-	fPointTransfo.setMLA(false); // TCAM measurements are never in MLA
+	const auto [tg2stTrafo, rhat, d, invD, JacDir] = computeCamTargetGeometry(camera, *uvec.targetPos);
 
-	const TLOR2LOR &tg2stTrafo = fPointTransfo.getLORTransformation(
-		uvec.targetPos->getFrameTreePosition(), camera.instrumentPos->getFrameTreePosition()); // Trafo from from target's LOR to station's LOR
-	TPositionVector targetPos = uvec.targetPos->getEstimatedValue();
-	tg2stTrafo.transform(targetPos);
+	// Functional model: g1 = s*dx/d, g2 = s*dy/d (parametric direction cosines)
+	// where s = sgn(uz_obs / pz) selects the correct unit-sphere hemisphere
+	// Jacobian: s * top 2 rows of JacDir = s * (1/d)(I3 - rhat*rhat^T)
+	TReal sign = uvec.signUz * ((rhat(2) >= 0.0) ? 1.0 : -1.0);
+	TDenseMatrix J = sign * JacDir.topRows<2>();
 
-	const TFreeVector &unitVec = uvec.getVectorValue(); // observed vector (X and Y), Z is not observed
-	TReal i = unitVec.getX().getMetresValue();
-	TReal j = unitVec.getY().getMetresValue();
-	TReal k = unitVec.getZ().getMetresValue();
+	// Station contributions (negative Jacobian rows)
+	TFreeVector stFirstEqContrib(TFreeVector(-J.row(0)));
+	TFreeVector stSecondEqContrib(TFreeVector(-J.row(1)));
 
-	const TPositionVector &instrEstimValue = camera.instrumentPos->getEstimatedValue();
-	TReal dx = targetPos.getX().getMetresValue() - instrEstimValue.getX().getMetresValue();
-	TReal dy = targetPos.getY().getMetresValue() - instrEstimValue.getY().getMetresValue();
-	TReal dz = targetPos.getZ().getMetresValue() - instrEstimValue.getZ().getMetresValue();
+	// Target contributions: J * dT_st/dT_0
+	TDenseMatrix tgJac = J * tg2stTrafo->getPartialDerivativeWrtPosition();
+	TFreeVector tgFirstEqContrib(TFreeVector(tgJac.row(0)));
+	TFreeVector tgSecondEqContrib(TFreeVector(tgJac.row(1)));
 
-	if (fabs(dz) < nullLimit)
-	{
-		generateContributionError(
-			"TContributionGenerator::getUVECContrib: Division by zero because camera and target are identical or have identical z coordinates. Points: "
-			+ getNameAndLine(*camera.instrumentPos) + " and " + getNameAndLine(*uvec.targetPos));
-	}
-
-	TFreeVector stFirstEqContrib(-k / dz, 0.0, k * (dx / pow2q(dz)), TCoordSysFactory::k3DCartesian);
-
-	TFreeVector stSecondEqContrib(0, -k / dz, k * (dy / pow2q(dz)), TCoordSysFactory::k3DCartesian);
-
-	TFreeVector tgFirstEqContrib(
-		k * (-(dx / pow2q(dz)) * tg2stTrafo.partDerivWRespToX0().getZ().getMetresValue() + (1 / dz) * tg2stTrafo.partDerivWRespToX0().getX().getMetresValue()),
-		k * (-(dx / pow2q(dz)) * tg2stTrafo.partDerivWRespToY0().getZ().getMetresValue() + (1 / dz) * tg2stTrafo.partDerivWRespToY0().getX().getMetresValue()),
-		k * (-(dx / pow2q(dz)) * tg2stTrafo.partDerivWRespToZ0().getZ().getMetresValue() + (1 / dz) * tg2stTrafo.partDerivWRespToZ0().getX().getMetresValue()),
-		TCoordSysFactory::k3DCartesian);
-
-	TFreeVector tgSecondEqContrib(
-		k * (-(dy / pow2q(dz)) * tg2stTrafo.partDerivWRespToX0().getZ().getMetresValue() + (1 / dz) * tg2stTrafo.partDerivWRespToX0().getY().getMetresValue()),
-		k * (-(dy / pow2q(dz)) * tg2stTrafo.partDerivWRespToY0().getZ().getMetresValue() + (1 / dz) * tg2stTrafo.partDerivWRespToY0().getY().getMetresValue()),
-		k * (-(dy / pow2q(dz)) * tg2stTrafo.partDerivWRespToZ0().getZ().getMetresValue() + (1 / dz) * tg2stTrafo.partDerivWRespToZ0().getY().getMetresValue()),
-		TCoordSysFactory::k3DCartesian);
-
-	std::vector<std::pair<TAdjustableHelmertTransformation, TransformationContrib2D>> targetTransfContributions; // Vector with target's transformations contributions
-
-	// use the 3D method to fill contributuons, then make a 2D contrib out of it. Alternative would be to create 2D method
+	// Transformation contributions: reuse 3D helper, third equation row is zero
+	std::vector<std::pair<TAdjustableHelmertTransformation, TransformationContrib2D>> targetTransfContributions;
 	std::vector<std::pair<TAdjustableHelmertTransformation, TransformationContrib3D>> auxContribs;
-	TFreeVector first((k / dz), 0.0, (-k / pow2q(dz)) * dx, TCoordSysFactory::k3DCartesian);
-	TFreeVector second(0.0, (k / dz), -k * ((1 / pow2q(dz))) * dy, TCoordSysFactory::k3DCartesian);
 	TFreeVector zeroVector(0.0, 0.0, 0.0, TCoordSysFactory::k3DCartesian);
-	addTransformationsContributions3D(tg2stTrafo, uvec.targetPos->getEstimatedValue(), first, second, zeroVector, auxContribs);
+	addTransformationsContributions3D(*tg2stTrafo, uvec.targetPos->getEstimatedValue(), TFreeVector(J.row(0)), TFreeVector(J.row(1)), zeroVector, auxContribs);
 	for (auto pair : auxContribs)
 	{
-		TAdjustableHelmertTransformation trafo = pair.first;
 		TransformationContrib2D trafoContrib = {pair.second.firstEquationTransContrib, pair.second.secondEquationTransContrib};
-		targetTransfContributions.push_back(std::pair<TAdjustableHelmertTransformation, TransformationContrib2D>(trafo, trafoContrib));
+		targetTransfContributions.push_back({pair.first, trafoContrib});
 	}
-	////End of filling transformation contributions
 
-	UVECContrib contrib = {stFirstEqContrib, stSecondEqContrib, tgFirstEqContrib, tgSecondEqContrib, targetTransfContributions,
-		{(k / dz) * dx, (k / dz) * dy}, // CalcMeas vector for a first and second equation
-		{pow2q(uvec.target.sigmaX) + pow2q(k / (dz) * (uvec.target.sigmaTargetCentering + camera.instrument.sigmaInstrCentering)),
-			pow2q(uvec.target.sigmaY) + pow2q(k / (dz) * (uvec.target.sigmaTargetCentering + camera.instrument.sigmaInstrCentering))}}; // Obs variances
+	// Stochastic model: independent 3D isotropic centering errors, scaled by 1/d^2
+	// sigma_TC and sigma_IC are mm-level position errors; effect on unit-vector component roughly sigma/d
+	TReal sigmaC2 = pow2q(uvec.target.sigmaTargetCentering) + pow2q(camera.instrument.sigmaInstrCentering);
+	TReal var1 = pow2q(uvec.target.sigmaX) + sigmaC2 * pow2q(invD);
+	TReal var2 = pow2q(uvec.target.sigmaY) + sigmaC2 * pow2q(invD);
+
+	UVECContrib contrib = {stFirstEqContrib, stSecondEqContrib, tgFirstEqContrib, tgSecondEqContrib, targetTransfContributions, {sign * rhat(0), sign * rhat(1)}, {var1, var2}};
 	return contrib;
 }
 UVDContrib TContributionsGenerator::getUVDContrib(const TCAM &camera, const TUVD &uvd)
 {
-	fPointTransfo.setMLA(false); // TCAM measurements never in MLA
-	TPositionVector targetPos = uvd.targetPos->getEstimatedValue();
-	const TLOR2LOR &tg2stTrafo = fPointTransfo.getLORTransformation(uvd.targetPos->getFrameTreePosition(), camera.instrumentPos->getFrameTreePosition()); // Transformation to LOR of the Camera
-	tg2stTrafo.transform(targetPos);
+	const auto [tg2stTrafo, rhat, d, invD, JacDir] = computeCamTargetGeometry(camera, *uvd.targetPos);
 
-	// the observations
-	TReal sDist = uvd.getDistance(); // measured distance
-	TReal i = uvd.getVectorValue().getX().getMetresValue(); // X component
-	TReal j = uvd.getVectorValue().getY().getMetresValue(); // Y component
-	TReal k = uvd.getVectorValue().getZ().getMetresValue(); // Z component not an observation
-	TPositionVector stationPos = camera.instrumentPos->getEstimatedValue();
-	TFreeVector relPos = targetPos - stationPos;
-	double dx(relPos.getX().getMetresValue()), dy(relPos.getY().getMetresValue()), dz(relPos.getZ().getMetresValue()), dzSquare = dz * dz;
+	// Functional model: g1 = s*dx/d, g2 = s*dy/d (direction), g3 = s*d (signed distance)
+	// where s = sgn(uz_obs / pz) selects the correct unit-sphere hemisphere
+	// Jacobian: s * [JacDir; rhat^T]
+	TReal sign = uvd.signUz * ((rhat(2) >= 0.0) ? 1.0 : -1.0);
+	Eigen::Matrix3d J;
+	J << JacDir.topRows<2>(), rhat.transpose();
+	J *= sign;
 
-	if (fabs(dz) < nullLimit)
-	{
-		generateContributionError(
-			"TContributionGenerator::getUVDContrib: Division by zero because camera and target are identical or have identical z coordinates. Points: "
-			+ getNameAndLine(*camera.instrumentPos) + " and " + getNameAndLine(*uvd.targetPos));
-	}
+	// Station contribution: -J
+	Point3DContrib coordContribStation = {-J};
 
-	// case k=0 is already catched in the reader
-	Eigen::Vector3d calcMeas(k * dx / dz, k * dy / dz, dz / k);
+	// Target contribution: J * dT_st/dT_0
+	Point3DContrib coordContribTarget = {J * tg2stTrafo->getPartialDerivativeWrtPosition()};
 
-	// Jacobian of CalcMeas
-	Eigen::Matrix3d JacCalcMeas;
-	JacCalcMeas << k / dz, 0, -k * dx / dzSquare, 0, k / dz, -k * dy / dzSquare, 0, 0, 1 / k;
+	// Transformation contributions
+	std::vector<std::pair<TAdjustableHelmertTransformation, TransformationContrib3D>> targetTransfContributions;
+	addTransformationsContributions3D(*tg2stTrafo, uvd.targetPos->getEstimatedValue(), TFreeVector(J.row(0)), TFreeVector(J.row(1)), TFreeVector(J.row(2)), targetTransfContributions);
 
-	// CAM station's contribution is calculated in a LOR system of the station and, therefore, the station's contribution is this
-	Point3DContrib coordContribStation = {-JacCalcMeas};
-
-	Point3DContrib coordContribTarget = {JacCalcMeas * tg2stTrafo.getPartialDerivativeWrtPosition()};
-
-	std::vector<std::pair<TAdjustableHelmertTransformation, TransformationContrib3D>> targetTransfContributions; // Vector with target's transformations contributions
-
-	// Parameters: transformation from target's LOR into station's LOR, target position, vector of contributions to be filled
-	addTransformationsContributions3D(tg2stTrafo, uvd.targetPos->getEstimatedValue(), TFreeVector(JacCalcMeas.row(0)), TFreeVector(JacCalcMeas.row(1)),
-		TFreeVector(JacCalcMeas.row(2)), targetTransfContributions);
-	// fill the contribution structure
-	Eigen::Vector3d obsVariance(pow2q(uvd.target.sigmaX) + pow2q(uvd.target.sigmaTargetCentering) + pow2(camera.instrument.sigmaInstrCentering),
-		pow2q(uvd.target.sigmaY) + pow2q(uvd.target.sigmaTargetCentering) + pow2(camera.instrument.sigmaInstrCentering),
-		pow2q(uvd.target.sigmaDist) + pow2q(uvd.target.sigmaTargetCentering) + pow2(camera.instrument.sigmaInstrCentering));
+	// Stochastic model: independent 3D isotropic centering errors
+	// Direction eqs: centering effect roughly sigma/d  :  sigmaC2/d^2
+	// Distance eq:   centering projects onto radial direction, |rhat|^2=1  :  sigmaC2
+	TReal sigmaC2 = pow2q(uvd.target.sigmaTargetCentering) + pow2q(camera.instrument.sigmaInstrCentering);
+	Eigen::Vector3d obsVariance(pow2q(uvd.target.sigmaX) + sigmaC2 * pow2q(invD), pow2q(uvd.target.sigmaY) + sigmaC2 * pow2q(invD), pow2q(uvd.target.sigmaDist) + sigmaC2);
 
 	UVDContrib contrib;
 	contrib.fStCoordContrib = coordContribStation;
 	contrib.fTgCoordContrib = coordContribTarget;
 	contrib.fTgTransformContrib = targetTransfContributions;
-	contrib.fCalcMeas = calcMeas;
+	contrib.fCalcMeas = Eigen::Vector3d(sign * rhat(0), sign * rhat(1), sign * d);
 	contrib.fObsVariance = obsVariance;
 
 	return contrib;
@@ -1936,6 +1873,31 @@ UVDContrib TContributionsGenerator::getUVDContrib(const TCAM &camera, const TUVD
 ///////////////////////////////////////////////////////////////////////////
 // PRIVATE / SUPPORTING METHODS
 ///////////////////////////////////////////////////////////////////////////
+
+TContributionsGenerator::CamTargetGeometry TContributionsGenerator::computeCamTargetGeometry(const TCAM &camera, const LGCAdjustablePoint &targetPoint)
+{
+	fPointTransfo.setMLA(false); // TCAM measurements are never in MLA
+
+	const TLOR2LOR &tg2stTrafo = fPointTransfo.getLORTransformation(targetPoint.getFrameTreePosition(), camera.instrumentPos->getFrameTreePosition());
+	TPositionVector targetPos = targetPoint.getEstimatedValue();
+	tg2stTrafo.transform(targetPos);
+
+	Eigen::Vector3d dr = (targetPos - camera.instrumentPos->getEstimatedValue()).toRealVector();
+	TReal d = dr.norm();
+
+	if (d < nullLimit)
+	{
+		generateContributionError("TContributionGenerator: Station and target coincide (distance is zero). Points: " + getNameAndLine(*camera.instrumentPos) + " and "
+			+ getNameAndLine(targetPoint));
+	}
+
+	TReal invD = 1.0 / d;
+	Eigen::Vector3d rhat = dr * invD;
+	Eigen::Matrix3d JacDir = (Eigen::Matrix3d::Identity() - rhat * rhat.transpose()) * invD;
+
+	return {&tg2stTrafo, rhat, d, invD, JacDir};
+}
+
 TFreeVector TContributionsGenerator::getPointContributions(const TLOR2LOR &lorTrafo, TReal a, TReal b, TReal c)
 {
 	TFreeVector derX0 = lorTrafo.partDerivWRespToX0();
@@ -2241,108 +2203,181 @@ pointSigmaContrib TContributionsGenerator::getPointSigmaContrib(LGCAdjustablePoi
 	return pointSigmaContrib({rotOffset});
 }
 
+SagPairContrib TContributionsGenerator::getSagPairContrib(const TLGCSagConstraintPair &sagPair, const TLGCData &data)
+{
+	SagPairContrib contrib;
+	const LGCAdjustableSag &sagObject = sagPair.getSag();
+
+	SagPairBaseFrame bf = sagPair.transformToBaseFrame(data);
+
+	double zSag = sagObject.getZSag().getEstimatedValue().getMetresValue();
+	double zCurv = sagObject.getZCurv().getEstimatedValue().getMetresValue();
+	double xSag = sagObject.getXSag().getEstimatedValue().getMetresValue();
+	double xCurv = sagObject.getXCurv().getEstimatedValue().getMetresValue();
+
+	// dy = y coordinate of reference point in sag frame (longitudinal distance)
+	double dy = bf.refSag.getY().getMetresValue();
+	double dy2 = pow2q(dy);
+
+	// offset components in sag frame: x and z
+	Eigen::Vector3d ex(1, 0, 0);
+	Eigen::Vector3d ez(0, 0, 1);
+	double relZOffset = zSag + zCurv * dy2;
+	double relXOffset = xSag + xCurv * dy2;
+	Eigen::Vector3d offset = relXOffset * ex + relZOffset * ez;
+
+	// constraint: refSag + offset - assocSag = 0
+	contrib.constraintMisclosure = bf.refSag.toRealVector() + offset - bf.assocSag.toRealVector();
+
+	// derivatives wrt sag parameters
+	contrib.dOffsetdZSag = ez;
+	contrib.dOffsetdZCurv = dy2 * ez;
+	contrib.dOffsetdXSag = ex;
+	contrib.dOffsetdXCurv = dy2 * ex;
+
+	// derivatives wrt point coordinates
+	// d(offset)/d(refSag) is a rank-1 3x3 matrix: d(offset)/d(dy) * ey^T
+	// d(offset)/d(dy) = 2*dy * (xCurv * ex + zCurv * ez)
+	Eigen::Vector3d dOffsetdDy = 2 * dy * (xCurv * ex + zCurv * ez);
+	Eigen::Vector3d ey(0, 1, 0);
+	Eigen::Matrix3d AOffset = dOffsetdDy * ey.transpose(); // rank-1 matrix
+
+	Eigen::Matrix3d id3 = Eigen::Matrix3d::Identity();
+	Eigen::Matrix3d R_ref2sag = bf.ref2Sag.getPartialDerivativeWrtPosition();
+	Eigen::Matrix3d R_assoc2sag = bf.assoc2Sag.getPartialDerivativeWrtPosition();
+
+	// d(constraint)/d(refSub) = (I + AOffset) * R_ref2sag
+	contrib.dConstraintdRefSub = {(id3 + AOffset) * R_ref2sag};
+	// d(constraint)/d(assocSub) = -R_assoc2sag
+	contrib.dConstraintdAssocSub = {-R_assoc2sag};
+
+	// Frame transformation derivatives
+	addTransformationsContributions3D(bf.ref2Sag, bf.refSub, id3 + AOffset, contrib.dConstraintdRefHelmert);
+	addTransformationsContributions3D(bf.assoc2Sag, bf.assocSub, -id3, contrib.dConstraintdAssocHelmert);
+
+	return contrib;
+}
+
 /*
  * INCL Helper Functions
- * 
+ *
  * These functions compute transformation contributions for INCLY and ROLLY measurements
  * during least squares adjustment. They calculate how frame transformations affect
  * the measurement residuals and contribute to the normal equations.
  */
 
 /*
- * ROLLY Transformation Contribution Calculator (Legacy atan2 Model)
- * 
- * Computes the contribution of frame transformations to ROLLY measurement residuals
- * using the legacy atan2(X,Z) mathematical model. This function calculates partial
- * derivatives with respect to transformation parameters (omega, phi, kappa, scale)
- * and their contributions to the measurement equation.
- * 
+ * ROLLY Contribution Calculator (Legacy atan2 Model)
+ *
+ * Computes the full contribution of ROLLY measurements: calculated measurement, observation variance,
+ * and frame transformation contributions using the legacy atan2(X,Z) mathematical model.
+ * This function calculates partial derivatives with respect to transformation parameters
+ * (omega, phi, kappa, scale) and their contributions to the measurement equation.
+ *
  * Mathematical Model: ROLLY = atan2(X, Z) where X and Z are local coordinates
- * 
+ *
  * @param lorTrafo: Local Object Reference transformation containing the
  *                   transformation chain and parameters
- * @param vector: Free vector representing the local vertical in root coordinates
- * @param locVert: Local vertical vector [x, y, z] in the observation frame
- * 
- * @return Transformation contribution structure containing:
- *         - Rotation contributions (omega, phi, kappa) for each transformation
- *         - Scale contribution for each transformation
- *         - Mapping to specific adjustable transformations
+ * @param stationVRoot: Free vector representing the local vertical in root coordinates
+ * @param locVert: Local vertical vector [x, y, z] in the station frame (after ref angle rotation)
+ * @param target: Instrument data containing stochastic model and correction parameters
+ *
+ * @return INCLContrib containing:
+ *         - Calculated measurement (atan2 model)
+ *         - Rotation contributions (omega, phi, kappa) and scale contribution for each transformation
+ *         - Observation variance
  */
-decltype(INCLContrib::fStTransformContrib)
-TContributionsGenerator::addROLLYContribution(const TLOR2LOR &lorTrafo,
-	const TFreeVector &vector,
-	const Eigen::Vector3d &locVert)
+INCLContrib TContributionsGenerator::addROLLYContribution(const TLOR2LOR &lorTrafo, const TFreeVector &stationVRoot, const Eigen::Vector3d &locVert, const TInstrumentData::TINCL &target)
 {
-	// Calculate ROLLY-specific trigoDiff vector (atan2 derivatives)
 	double x = locVert(0), z = locVert(2);
 	double square = pow2q(x) + pow2q(z);
 	if (isZero(square))
 		throw std::logic_error("Cannot compute the contribution for this observation because both X and Z components are near zero (degenerate case for atan2 model)");
-	Eigen::Vector3d trigoDiff; // [dF/dx, dF/dy, dF/dz]
-	trigoDiff << z / square, 0.0, -x / square;
 
-	// Use the unified function
-	return addINCLContribHelper(lorTrafo, vector, trigoDiff);
+	TAngle calcMeas = TAngle::aTan2(x, z) + target.angleCorrectionValue;
+
+	// Variance propagation (refAngleDerivative is constant 1 for atan2 model)
+	TReal refAngleDerivative = 1.0;
+	TReal ppmVarianceContribution = target.sigmaPpm.getRadiansValue() * calcMeas;
+	TReal obsVariance = pow2q(target.sigmaAngl.getRadiansValue() + ppmVarianceContribution) + pow2q(target.sigmaCorrectionValue.getRadiansValue())
+		+ pow2q(target.refSigmaCorrectionValue.getRadiansValue() * refAngleDerivative);
+
+	// Gradient of atan2(x, z) wrt local vertical vector
+	Eigen::Vector3d trigoGrad;
+	trigoGrad << z / square, 0.0, -x / square;
+	TRotationMatrix referenceAngleRotation(TRotationMatrix::ERotationType::kRxyz, 0, target.refAngleCorrectionValue, 0);
+	Eigen::Matrix3d refRotMat = referenceAngleRotation.inverse().getMat();
+	trigoGrad = refRotMat.transpose() * trigoGrad;
+
+	return {calcMeas, addINCLContribHelper(lorTrafo, stationVRoot, trigoGrad), obsVariance};
 }
 
 /*
- * INCLY Transformation Contribution Calculator (New arcsin Model)
- * 
- * Computes the contribution of frame transformations to INCLY measurement residuals
- * using the new arcsin(X/|V|) normalized mathematical model. This function calculates
- * partial derivatives with respect to transformation parameters (omega, phi, kappa, scale)
- * and their contributions to the measurement equation.
- * 
+ * INCLY Contribution Calculator (arcsin Model)
+ *
+ * Computes the full contribution of INCLY measurements: calculated measurement, observation variance,
+ * and frame transformation contributions using the arcsin(X/|V|) mathematical model.
+ * This function calculates partial derivatives with respect to transformation parameters
+ * (omega, phi, kappa, scale) and their contributions to the measurement equation.
+ *
  * Mathematical Model: INCLY = arcsin(X/|V|) where |V| = sqrt(X^2 + Y^2 + Z^2)
- * 
+ *
  * @param lorTrafo: Local Object Reference transformation containing the
  *                   transformation chain and parameters
- * @param vector: Free vector representing the local vertical in root coordinates
- * @param locVert: Local vertical vector [x, y, z] in the observation frame
- * 
- * @return Transformation contribution structure containing:
- *         - Rotation contributions (omega, phi, kappa) for each transformation
- *         - Scale contribution for each transformation
- *         - Mapping to specific adjustable transformations
+ * @param stationVRoot: Free vector representing the local vertical in root coordinates
+ * @param locVert: Local vertical vector [x, y, z] in the station frame (after ref angle rotation)
+ * @param target: Instrument data containing stochastic model and correction parameters
+ *
+ * @return INCLContrib containing:
+ *         - Calculated measurement (arcsin model)
+ *         - Rotation contributions (omega, phi, kappa) and scale contribution for each transformation
+ *         - Observation variance
  */
-decltype(INCLContrib::fStTransformContrib)
-TContributionsGenerator::addINCLYContribution(const TLOR2LOR &lorTrafo,
-	const TFreeVector &vector,
-	const Eigen::Vector3d &locVert)
+INCLContrib TContributionsGenerator::addINCLYContribution(const TLOR2LOR &lorTrafo, const TFreeVector &stationVRoot, const Eigen::Vector3d &locVert, const TInstrumentData::TINCL &target)
 {
-	// Calculate INCLY-specific trigoDiff vector (arcsin derivatives)
+	// INCLY model: arcsin(X/|V|)
 	double x = locVert(0), y = locVert(1), z = locVert(2);
 	double r2 = locVert.squaredNorm();
 	if (isZero(r2))
 		throw std::logic_error("Cannot compute the contribution for this observation because the local vertical vector has zero length at this position");
 	double r2_x2 = r2 - x * x;
 	if (isZero(r2_x2))
-		throw std::logic_error("Cannot compute the contribution for this observation because the X component equals the vector magnitude (degenerate case for arcsin model)");
+		throw std::logic_error(
+			"Cannot compute the contribution for this observation because the X component equals the vector magnitude (degenerate case for arcsin model)");
 	double sqrtR2_x2 = std::sqrt(r2_x2);
-	Eigen::Vector3d trigoDiff;
-	trigoDiff << (sqrtR2_x2 / r2), (-(x * y) / (r2 * sqrtR2_x2)), (-(x * z) / (r2 * sqrtR2_x2));
 
-	// Use the unified function
-	return addINCLContribHelper(lorTrafo, vector, trigoDiff);
+	double clampedX = std::clamp(x / std::sqrt(r2), -1.0, 1.0);
+	TAngle calcMeas = TAngle(std::asin(clampedX)) + target.angleCorrectionValue;
+	TReal refAngleDerivative = z / sqrtR2_x2;
+
+	// Variance propagation
+	TReal ppmVarianceContribution = target.sigmaPpm.getRadiansValue() * calcMeas;
+	TReal obsVariance = pow2q(target.sigmaAngl.getRadiansValue() + ppmVarianceContribution) + pow2q(target.sigmaCorrectionValue.getRadiansValue())
+		+ pow2q(target.refSigmaCorrectionValue.getRadiansValue() * refAngleDerivative);
+
+	// Gradient of arcsin(X/|V|) wrt local vertical vector
+	Eigen::Vector3d trigoGrad;
+	trigoGrad << (sqrtR2_x2 / r2), (-(x * y) / (r2 * sqrtR2_x2)), (-(x * z) / (r2 * sqrtR2_x2));
+	TRotationMatrix referenceAngleRotation(TRotationMatrix::ERotationType::kRxyz, 0, target.refAngleCorrectionValue, 0);
+	Eigen::Matrix3d refRotMat = referenceAngleRotation.inverse().getMat();
+	trigoGrad = refRotMat.transpose() * trigoGrad;
+
+	return {calcMeas, addINCLContribHelper(lorTrafo, stationVRoot, trigoGrad), obsVariance};
 }
 
 /*
  * Unified INCL Contribution Helper
- * 
+ *
  * This function unifies the common logic between addINCLYContribution and addROLLYContribution
  * to reduce code duplication. The only difference between the two models is the trigoDiff vector.
- * 
+ *
  * @param lorTrafo: Local Object Reference transformation containing the transformation chain
  * @param vector: Free vector representing the local vertical in root coordinates
  * @param trigoDiff: Jacobian of Model function wrt local vertical vector.
- * 
+ *
  * @return Transformation contribution structure containing rotation and scale contributions
  */
-decltype(INCLContrib::fStTransformContrib)
-TContributionsGenerator::addINCLContribHelper(const TLOR2LOR &lorTrafo,
-	const TFreeVector &vector,
-	const Eigen::Vector3d &trigoDiff)
+decltype(INCLContrib::fStTransformContrib) TContributionsGenerator::addINCLContribHelper(const TLOR2LOR &lorTrafo, const TFreeVector &vector, const Eigen::Vector3d &trigoDiff)
 {
 	const std::vector<TLOR2LOR::TransformAndParams> &trafoChain = lorTrafo.getTransformationChain();
 	std::string transformationName;
@@ -2367,12 +2402,9 @@ TContributionsGenerator::addINCLContribHelper(const TLOR2LOR &lorTrafo,
 		kappaContrib = trigoDiff.dot(kappaPD.toRealVector());
 		scaleContrib = trigoDiff.dot(scalePD.toRealVector());
 
-		TransformationContrib trContrib = {TFreeVector(omegaContrib, phiContrib, kappaContrib, TCoordSysFactory::k3DCartesian), TFreeVector(0, 0, 0, TCoordSysFactory::k3DCartesian), scaleContrib};
+		TransformationContrib trContrib = {
+			TFreeVector(omegaContrib, phiContrib, kappaContrib, TCoordSysFactory::k3DCartesian), TFreeVector(0, 0, 0, TCoordSysFactory::k3DCartesian), scaleContrib};
 		transfContrib.emplace_back(std::pair<TAdjustableHelmertTransformation, TransformationContrib>(*it.adjTrafo, trContrib));
 	}
 	return transfContrib;
 }
-
-
-
-

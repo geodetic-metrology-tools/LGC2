@@ -45,9 +45,10 @@ TFRAMEWriter::TFRAMEWriter(TAStreamFormatter &stream, const TLGCData *data) : TA
 		if (it->getSpatialStatus() == TSpatialStatus::kVz)
 			pointVZ.emplace_back(it);
 
-		// add point iterator also to pointlist of the frame
+		// Build internal map: frame name -> list of point iters
 		TDataTreeIterator frameIt = it->getFrameTreePosition();
-		frameIt.node->data.get()->pointsInFrame.emplace_back(it);
+		std::string frameName = frameIt.node->data.get()->frame.getName();
+		fFrameToPoints[frameName].emplace_back(it);
 	}
 }
 
@@ -76,7 +77,8 @@ void TFRAMEWriter::writeFRAMEAll(TDataTreeIterator frameIt)
 	// legend of tables for the points in ROOT
 	if (frameIt->get()->isROOTNode())
 		(*stream) << TABs + "SFP = Sub-Frame Point; * = TRUE" << "\n";
-	(*stream) << "\n" << "\n";
+	(*stream) << "\n"
+			  << "\n";
 
 	// Start to write the measurements
 	TTSTNWriter tstnWriter(*stream, fProjectData->getConfig().histo.isActive());
@@ -102,14 +104,20 @@ void TFRAMEWriter::writeFRAMEAll(TDataTreeIterator frameIt)
 	if (frameIt->get()->isROOTNode())
 	{
 		initialiseAllObsSummaries();
-		(*stream) << TABs << "*** RESUME DES MESURES ***" << "\n" << "\n";
+		(*stream) << TABs << "*** RESUME DES MESURES ***"
+				  << "\n"
+				  << "\n";
 		writeMeasurementsSummaryRootOnly();
 		if (fProjectData->getConfig().histo.isActive())
 			writeHistogrammeRootOnly();
 	}
 
 	// Measures
-	(*stream) << "\n" << "\n" << TABs << "*** MESURES ***" << "\n" << "\n";
+	(*stream) << "\n"
+			  << "\n"
+			  << TABs << "*** MESURES ***"
+			  << "\n"
+			  << "\n";
 	for (auto &itTSTN : tmeas.fTSTN)
 		tstnWriter.writeTSTNResults(itTSTN);
 
@@ -364,6 +372,74 @@ void TFRAMEWriter::writeHistogrammeRootOnly()
 		wpsrWriter.writeHisto(TLGCObsSummary::merge(allEcwiXSummaries_), "ECWI: X");
 		(*stream) << "\n";
 		wpsrWriter.writeHisto(TLGCObsSummary::merge(allEcwiZSummaries_), "ECWI: Z");
+	}
+}
+
+void TFRAMEWriter::writeSagAdjustable()
+{
+	TAStreamFormatter *stream = getStream();
+	int coordWidth = getObsWidth();
+	const std::string refPointHeader = "Reference Point";
+	const std::string assocPointHeader = "Associated Point";
+	// getNameWidth() already covers the ref/assoc point names; widen only so the
+	// "Associated Point" column header still fits when names are short
+	int nameWidth = std::max(getNameWidth(), (int)assocPointHeader.length() + 1);
+	int coordPrecision = this->getCoordPrecision();
+
+	(*stream) << '\n';
+	(*stream) << "Sag adjustable elements and connected pairs:" << '\n';
+	(*stream) << "Pair offsets expressed in the sag element's base frame:" << '\n';
+	(*stream) << '\n';
+
+	for (auto &sagElement : fProjectData->getSags())
+	{
+		(*stream) << "Sag element:      " << sagElement.getName() << '\n';
+		(*stream) << "Associated frame: " << sagElement.getBaseFrame() << '\n';
+		(*stream).writeString(coordWidth, "");
+		(*stream).writeString(coordWidth, "ZS [mm]");
+		(*stream).writeString(coordWidth, "ZC [1/m]");
+		(*stream).writeString(coordWidth, "XS [mm]");
+		(*stream).writeString(coordWidth, "XC [1/m]");
+		(*stream) << '\n';
+		(*stream).writeString(coordWidth, "Status");
+		for (int j = 0; j < sagElement.kNumSagParams; j++)
+			(*stream).writeString(coordWidth, (sagElement.isParameterFixed(j)) ? "fixed" : "free");
+		(*stream) << '\n';
+		(*stream).writeString(coordWidth, "Estimate");
+		(*stream).writeDouble(coordWidth, coordPrecision, sagElement.getZSag().getEstimatedValue().getMMetresValue());
+		(*stream).writeDouble(coordWidth, coordPrecision, sagElement.getZCurv().getEstimatedValue().getMetresValue());
+		(*stream).writeDouble(coordWidth, coordPrecision, sagElement.getXSag().getEstimatedValue().getMMetresValue());
+		(*stream).writeDouble(coordWidth, coordPrecision, sagElement.getXCurv().getEstimatedValue().getMetresValue());
+		(*stream) << '\n';
+		(*stream).writeString(coordWidth, "Precision");
+		(*stream).writeDouble(coordWidth, coordPrecision, sagElement.getZSag().getEstimatedPrecision().getMMetresValue());
+		(*stream).writeDouble(coordWidth, coordPrecision + 3, sagElement.getZCurv().getEstimatedPrecision().getMetresValue());
+		(*stream).writeDouble(coordWidth, coordPrecision, sagElement.getXSag().getEstimatedPrecision().getMMetresValue());
+		(*stream).writeDouble(coordWidth, coordPrecision + 3, sagElement.getXCurv().getEstimatedPrecision().getMetresValue());
+		(*stream) << '\n';
+		(*stream) << '\n';
+
+		int offsetPrecision = std::max(getLengthResidualPrecision() - 3, 0);
+		int offsetWidth = 22; // wide enough to fit "z offset [mm]" header
+
+		(*stream).writeStringLeft(nameWidth, refPointHeader);
+		(*stream).writeStringLeft(nameWidth, assocPointHeader);
+		(*stream).writeString(coordWidth, "dy [m]");
+		(*stream).writeString(offsetWidth, "x offset [mm]");
+		(*stream).writeString(offsetWidth, "z offset [mm]");
+		(*stream) << '\n';
+		for (auto &sagPair : fProjectData->getSagPointPairs())
+		{
+			if (sagPair.getSag().getName() != sagElement.getName())
+				continue;
+			(*stream).writeStringLeft(nameWidth, sagPair.getRefPoint());
+			(*stream).writeStringLeft(nameWidth, sagPair.getAssocPoint());
+			(*stream).writeDouble(coordWidth, coordPrecision, sagPair.getDy().getMetresValue());
+			(*stream).writeDouble(offsetWidth, offsetPrecision, sagPair.getXOffset().getMMetresValue());
+			(*stream).writeDouble(offsetWidth, offsetPrecision, sagPair.getZOffset().getMMetresValue());
+			(*stream) << '\n';
+		}
+		(*stream) << '\n';
 	}
 }
 
@@ -814,7 +890,7 @@ void TFRAMEWriter::writeMeasurementsSummaryRootOnly()
 		// Write INCLY header with instrument name
 		(*stream).writeStringLeft(nameWidth, "INCLY"); // instrument name
 		(*stream) << "\n";
-		
+
 		// Write synthesis header and results for INCLY measurements
 		inclWriter.writeINCLSynthesisHeader();
 		inclWriter.writeINCLYResultsSynthesis(allINCLYSummaries_);
@@ -825,13 +901,13 @@ void TFRAMEWriter::writeMeasurementsSummaryRootOnly()
 	// ROLLY - Write results for roll Y-axis measurements if data exists
 	if (fProjectData->getMeasurementDimension(TMeasurementsGlobal::kROLLY) > 0)
 	{
-		// Add newlines and tabs for formatting  
+		// Add newlines and tabs for formatting
 		(*stream) << "\n";
 		(*stream) << TABs;
 		// Write ROLLY header with instrument name
 		(*stream).writeStringLeft(nameWidth, "ROLLY"); // instrument name
 		(*stream) << "\n";
-		
+
 		// Write synthesis header and results for ROLLY measurements
 		inclWriter.writeINCLSynthesisHeader();
 		inclWriter.writeROLLYResultsSynthesis(allROLLYSummaries_);
@@ -883,9 +959,11 @@ void TFRAMEWriter::writeFRAMESimu(TDataTreeIterator frameIt)
 	else
 	{
 		writePoints(frameIt); // Write points for SIMU only in ROOT, not in local nodes
-		(*stream) << "SFP = Sub-Frame Point; * = TRUE" << "\n";
+		(*stream) << "SFP = Sub-Frame Point; * = TRUE"
+				  << "\n";
 	}
-	(*stream) << "\n" << "\n";
+	(*stream) << "\n"
+			  << "\n";
 
 	TTSTNWriter tstnWriter(*stream, fProjectData->getConfig().histo.isActive());
 	TCAMWriter camWriter(*stream, fProjectData->getConfig().histo.isActive());
@@ -904,7 +982,11 @@ void TFRAMEWriter::writeFRAMESimu(TDataTreeIterator frameIt)
 		otherMeasWriter.writePDORResults(tmeas.fPDOR);
 
 	// Measures
-	(*stream) << "\n" << "\n" << TABs << "*** MESURES ***" << "\n" << "\n";
+	(*stream) << "\n"
+			  << "\n"
+			  << TABs << "*** MESURES ***"
+			  << "\n"
+			  << "\n";
 	for (auto &itTSTN : tmeas.fTSTN)
 		tstnWriter.writeTSTNResultsSIMU(itTSTN);
 
@@ -917,7 +999,9 @@ void TFRAMEWriter::writeFRAMESimu(TDataTreeIterator frameIt)
 	// No instrument for DVER, so no loop to have each instrument.
 	if (!tmeas.fDVER.empty())
 	{
-		(*stream) << TABs << "DVER" << "\n" << "\n";
+		(*stream) << TABs << "DVER"
+				  << "\n"
+				  << "\n";
 		otherMeasWriter.writeDVERSIMUResults(tmeas);
 	}
 
@@ -971,7 +1055,9 @@ void TFRAMEWriter::writeFRAMEAllReliability(TDataTreeIterator frameIt)
 
 	if (!tmeas.fDVER.empty())
 	{
-		(*stream) << "\n" << "DVER observations" << "\n";
+		(*stream) << "\n"
+				  << "DVER observations"
+				  << "\n";
 		otherMeasWriter.writeDVERReliabilityHeader();
 		otherMeasWriter.writeDVERReliabilityData(tmeas.fDVER, fProjectData->getStatistics());
 	}
@@ -987,7 +1073,9 @@ void TFRAMEWriter::writeFRAMEAllReliability(TDataTreeIterator frameIt)
 	{
 		if (!ORIEheaderWritten)
 		{
-			(*stream) << "\n" << "ORIE observations" << "\n";
+			(*stream) << "\n"
+					  << "ORIE observations"
+					  << "\n";
 			otherMeasWriter.writeORIEReliabilityHeader();
 			ORIEheaderWritten = true;
 		}
@@ -996,14 +1084,18 @@ void TFRAMEWriter::writeFRAMEAllReliability(TDataTreeIterator frameIt)
 
 	if (!tmeas.fRADI.empty())
 	{
-		(*stream) << "\n" << "RADI observations" << "\n";
+		(*stream) << "\n"
+				  << "RADI observations"
+				  << "\n";
 		otherMeasWriter.writeRADIReliabilityHeader();
 		otherMeasWriter.writeRADIReliabilityData(tmeas.fRADI, fProjectData->getStatistics());
 	}
 
 	if (!frameIt->get()->measurements.fOBSXYZ.empty())
 	{
-		(*stream) << "\n" << "OBSXYZ observations" << "\n";
+		(*stream) << "\n"
+				  << "OBSXYZ observations"
+				  << "\n";
 		otherMeasWriter.writeOBSXYZReliabilityHeader();
 		otherMeasWriter.writeOBSXYZReliabilityData(frameIt->get()->measurements.fOBSXYZ, fProjectData->getStatistics());
 	}
@@ -1013,7 +1105,9 @@ void TFRAMEWriter::writeFRAMEAllReliability(TDataTreeIterator frameIt)
 	{
 		if (!EDMheaderWritten)
 		{
-			(*stream) << "\n" << "DSPT observations" << "\n";
+			(*stream) << "\n"
+					  << "DSPT observations"
+					  << "\n";
 			edmWriter.writeReliabilityHeader();
 			EDMheaderWritten = true;
 		}
@@ -1049,7 +1143,8 @@ void TFRAMEWriter::writeFRAMEHeader(const std::string &name, const std::vector<i
 		}
 	}
 
-	(*stream) << "\n" << "\n";
+	(*stream) << "\n"
+			  << "\n";
 	(*stream) << TABs;
 	std::string namestring = "FRAME\t" + name;
 	if (ID.size() > 0)
@@ -1148,7 +1243,8 @@ void TFRAMEWriter::writeFRAMEDefinition(const TAdjustableHelmertTransformation &
 
 	if (!frame.isFixed())
 	{
-		(*stream) << "\n" << "\n";
+		(*stream) << "\n"
+				  << "\n";
 		TDenseMatrix frameCovar = frame.getCovar();
 
 		if (!frame.isRotationFixed(0) && !frame.isRotationFixed(1))
@@ -1208,9 +1304,9 @@ void TFRAMEWriter::writePoints(TDataTreeIterator frameIt)
 	else
 		localNode = true;
 
-	writePointType(pointCALA, frameIt, TSpatialStatus::kCala, localNode);
+	writePointType(pointCALA, frameIt, TSpatialStatus::kCala);
 
-	writePointType(pointVXYZ, frameIt, TSpatialStatus::kVxyz, localNode);
+	writePointType(pointVXYZ, frameIt, TSpatialStatus::kVxyz);
 
 	// Ellipsoid and Ellips data only in the root frame
 	if (errorEllipseActive && !pointVXYZ.empty() && !localNode)
@@ -1232,16 +1328,16 @@ void TFRAMEWriter::writePoints(TDataTreeIterator frameIt)
 		}
 	};
 
-	writePointType(pointVXY, frameIt, TSpatialStatus::kVxy, localNode);
+	writePointType(pointVXY, frameIt, TSpatialStatus::kVxy);
 	writeEllipse(pointVXY);
 
-	writePointType(pointVXZ, frameIt, TSpatialStatus::kVxz, localNode);
+	writePointType(pointVXZ, frameIt, TSpatialStatus::kVxz);
 	writeEllipse(pointVXZ);
 
-	writePointType(pointVYZ, frameIt, TSpatialStatus::kVyz, localNode);
+	writePointType(pointVYZ, frameIt, TSpatialStatus::kVyz);
 	writeEllipse(pointVYZ);
 
-	writePointType(pointVZ, frameIt, TSpatialStatus::kVz, localNode);
+	writePointType(pointVZ, frameIt, TSpatialStatus::kVz);
 
 	*getStream() << "\n";
 }
@@ -1250,63 +1346,37 @@ void TFRAMEWriter::writePoints(TDataTreeIterator frameIt)
 // MEMBER PRIVATE FUNCTIONS
 //////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void TFRAMEWriter::writePointType(const std::list<AdjPointIter> &lop, TDataTreeIterator frameIt, TSpatialStatus::ESpatialStatus type, bool localNode)
+void TFRAMEWriter::writePointType(const std::list<AdjPointIter> &lop, TDataTreeIterator frameIt, TSpatialStatus::ESpatialStatus type)
 {
 	if (!lop.empty())
 	{
 		// Tells if a header was already written (for local node).
-		// In collections of points, we have points defined among whole project.
-		// We want to write header only if we find out, that at least one point is defined in the particular sub-frame.
+		// Header is only written if at least one point is in the frame
 		bool headerWritten = false;
-
-		std::string fReferentialName;
-		if (fProjectData->getConfig().referential == TRefSystemFactory::ERefFrame::kCERNXYHsSphereSPS)
-			fReferentialName = "SPHE";
-		else if (fProjectData->getConfig().referential == TRefSystemFactory::ERefFrame::kCernXYHg00Machine)
-			fReferentialName = "RS2K";
-		else if (fProjectData->getConfig().referential == TRefSystemFactory::ERefFrame::kCernXYHg85Machine)
-			fReferentialName = "LEP";
-		else
-			fReferentialName = "OLOC";
-
-		if (!localNode)
-			writeResultsPtsHeader(type, (int)lop.size(), fReferentialName, localNode);
-
-		// if we are in root node we write all points, in particular also the points in the subframes (they will have a *)
-		// if we are in a local frame, only the points in this frame will bve treated
+		bool isLocalNode = !frameIt.node->data.get()->isROOTNode();
 
 		const std::list<AdjPointIter> *ptList;
-		if (frameIt.node->data.get()->isROOTNode())
+		if (!isLocalNode)
 		{
 			ptList = &lop;
 		}
 		else
 		{
-			ptList = &frameIt.node->data.get()->pointsInFrame;
+			ptList = &fFrameToPoints[frameIt.node->data.get()->frame.getName()];
 		}
 
-		for (auto it(ptList->begin()); it != ptList->end(); ++it)
+		for (const auto &pIt : *ptList)
 		{
-			AdjPointIter pItTemp = *it;
-			// check type because the list contains all points in frame
-			if (pItTemp->getSpatialStatus() == type)
+			// don't write if point type is not fitting.
+			if (pIt->getSpatialStatus() != type)
+				continue;
+
+			if (!headerWritten)
 			{
-				if (localNode)
-				{
-					AdjPointIter pIt = *it;
-					if (pIt->getFrameTreePosition() == frameIt)
-					{ // If the point was defined in this FRAME
-						if (!headerWritten)
-						{
-							writeResultsPtsHeader(type, (int)lop.size(), fReferentialName, localNode);
-							headerWritten = true;
-						}
-						writeResultsPtsData(*it, localNode);
-					}
-				}
-				else
-					writeResultsPtsData(*it, localNode);
+				writeResultsPtsHeader(type, int(lop.size()), isLocalNode);
+				headerWritten = true;
 			}
+			writeResultsPtsData(pIt, isLocalNode);
 		}
 	}
 }
@@ -1406,7 +1476,9 @@ void TFRAMEWriter::writeTSTNReliability(TDataTreeIterator frameIt)
 			{
 				if (isANGL == false)
 				{
-					(*stream) << "\n" << "ANGL observations" << "\n";
+					(*stream) << "\n"
+							  << "ANGL observations"
+							  << "\n";
 					tstnWriter.writeANGLReliabilityHeader();
 					isANGL = true;
 				}
@@ -1425,7 +1497,9 @@ void TFRAMEWriter::writeTSTNReliability(TDataTreeIterator frameIt)
 			{
 				if (isZEND == false)
 				{
-					(*stream) << "\n" << "ZEND observations" << "\n";
+					(*stream) << "\n"
+							  << "ZEND observations"
+							  << "\n";
 					tstnWriter.writeZENDReliabilityHeader();
 					isZEND = true;
 				}
@@ -1444,7 +1518,9 @@ void TFRAMEWriter::writeTSTNReliability(TDataTreeIterator frameIt)
 			{
 				if (isDIST == false)
 				{
-					(*stream) << "\n" << "DIST observations" << "\n";
+					(*stream) << "\n"
+							  << "DIST observations"
+							  << "\n";
 					tstnWriter.writeDISTReliabilityHeader();
 					isDIST = true;
 				}
@@ -1463,7 +1539,9 @@ void TFRAMEWriter::writeTSTNReliability(TDataTreeIterator frameIt)
 			{
 				if (isPLR == false)
 				{
-					(*stream) << "\n" << "PLR3D observations" << "\n";
+					(*stream) << "\n"
+							  << "PLR3D observations"
+							  << "\n";
 					tstnWriter.writePLRReliabilityHeader();
 					isPLR = true;
 				}
@@ -1482,7 +1560,9 @@ void TFRAMEWriter::writeTSTNReliability(TDataTreeIterator frameIt)
 			{
 				if (isECTH == false)
 				{
-					(*stream) << "\n" << "ECTH observations" << "\n";
+					(*stream) << "\n"
+							  << "ECTH observations"
+							  << "\n";
 					tstnWriter.writeECTHReliabilityHeader();
 					isECTH = true;
 				}
@@ -1501,7 +1581,9 @@ void TFRAMEWriter::writeTSTNReliability(TDataTreeIterator frameIt)
 			{
 				if (isECDIR == false)
 				{
-					(*stream) << "\n" << "ECDIR observations" << "\n";
+					(*stream) << "\n"
+							  << "ECDIR observations"
+							  << "\n";
 					tstnWriter.writeECTHReliabilityHeader();
 					isECDIR = true;
 				}
@@ -1520,7 +1602,9 @@ void TFRAMEWriter::writeTSTNReliability(TDataTreeIterator frameIt)
 			{
 				if (isDHOR == false)
 				{
-					(*stream) << "\n" << "DHOR observations" << "\n";
+					(*stream) << "\n"
+							  << "DHOR observations"
+							  << "\n";
 					tstnWriter.writeDHORReliabilityHeader();
 					isDHOR = true;
 				}
@@ -1545,7 +1629,9 @@ void TFRAMEWriter::writeCAMReliability(TDataTreeIterator frameIt)
 		{
 			if (isuvec == false)
 			{
-				(*stream) << "\n" << "UVEC observations" << "\n";
+				(*stream) << "\n"
+						  << "UVEC observations"
+						  << "\n";
 				camWriter.writeUVECReliabilityHeader();
 				isuvec = true;
 			}
@@ -1561,7 +1647,9 @@ void TFRAMEWriter::writeCAMReliability(TDataTreeIterator frameIt)
 		{
 			if (isuvd == false)
 			{
-				(*stream) << "\n" << "UVD observations" << "\n";
+				(*stream) << "\n"
+						  << "UVD observations"
+						  << "\n";
 				camWriter.writeUVDReliabilityHeader();
 				isuvd = true;
 			}
@@ -1575,17 +1663,19 @@ void TFRAMEWriter::writeLEVELReliability(TDataTreeIterator frameIt)
 	TAStreamFormatter *stream = getStream();
 	TLEVELWriter levelWriter(*stream, fProjectData->getConfig().histo.isActive());
 
-	auto &tmeas = (*frameIt)->measurements;
+	auto const &tmeas = (*frameIt)->measurements;
 
 	// DLEV
 	bool isdlev = false;
-	for (auto &itLEV : tmeas.fLEVEL)
+	for (auto const &itLEV : tmeas.fLEVEL)
 	{
 		if (itLEV.measDLEV.size() > 0)
 		{
 			if (isdlev == false)
 			{
-				(*stream) << "\n" << "DLEV observations" << "\n";
+				(*stream) << "\n"
+						  << "DLEV observations"
+						  << "\n";
 				levelWriter.writeReliabilityHeader();
 				isdlev = true;
 			}
@@ -1597,13 +1687,15 @@ void TFRAMEWriter::writeLEVELReliability(TDataTreeIterator frameIt)
 
 	// DHOR
 	bool isdhor = false;
-	for (auto &itLEV : tmeas.fLEVEL)
+	for (auto const &itLEV : tmeas.fLEVEL)
 	{
 		if (itLEV.hasDHOR)
 		{
 			if (isdhor == false)
 			{
-				(*stream) << "\n" << "DHOR observations from a DLEV observations" << "\n";
+				(*stream) << "\n"
+						  << "DLEVDHOR observations"
+						  << "\n";
 				levelWriter.writeReliabilityHeader();
 				isdhor = true;
 			}
@@ -1627,7 +1719,9 @@ void TFRAMEWriter::writeSCALEReliability(TDataTreeIterator frameIt)
 		{
 			if (isecho == false)
 			{
-				(*stream) << "\n" << "ECHO observations" << "\n";
+				(*stream) << "\n"
+						  << "ECHO observations"
+						  << "\n";
 				scaleWriter.writeECHOReliabilityHeader();
 				isecho = true;
 			}
@@ -1643,7 +1737,9 @@ void TFRAMEWriter::writeSCALEReliability(TDataTreeIterator frameIt)
 		{
 			if (isecve == false)
 			{
-				(*stream) << "\n" << "ECVE observations" << "\n";
+				(*stream) << "\n"
+						  << "ECVE observations"
+						  << "\n";
 				scaleWriter.writeECVEReliabilityHeader();
 				isecve = true;
 			}
@@ -1659,7 +1755,9 @@ void TFRAMEWriter::writeSCALEReliability(TDataTreeIterator frameIt)
 		{
 			if (isecsp == false)
 			{
-				(*stream) << "\n" << "ECSP observations" << "\n";
+				(*stream) << "\n"
+						  << "ECSP observations"
+						  << "\n";
 				scaleWriter.writeECSPReliabilityHeader();
 				isecsp = true;
 			}
@@ -1670,53 +1768,47 @@ void TFRAMEWriter::writeSCALEReliability(TDataTreeIterator frameIt)
 
 /*
  * INCLY Reliability Report Writer
- * 
+ *
  * Writes reliability statistics and quality metrics for INCLY inclinometer measurements.
  * Generates comprehensive reports including measurement statistics, residuals analysis,
  * and quality indicators for the new arcsin-based mathematical model.
- * 
+ *
  * @param frameIt: Iterator pointing to the frame containing INCLY measurements
  */
 void TFRAMEWriter::writeINCLYReliability(TDataTreeIterator frameIt)
 {
 	auto &tmeas = (*frameIt)->measurements;
-	writeINCLReliabilityHelper(tmeas.fINCLY, "INCLY observations", 
-		&TINCLWriter::writeINCLReliabilityHeader, &TINCLWriter::writeINCLYReliabilityData);
+	writeINCLReliabilityHelper(tmeas.fINCLY, "INCLY observations", &TINCLWriter::writeINCLReliabilityHeader, &TINCLWriter::writeINCLYReliabilityData);
 }
 
 /*
  * ROLLY Reliability Report Writer
- * 
+ *
  * Writes reliability statistics and quality metrics for ROLLY inclinometer measurements.
  * Generates comprehensive reports including measurement statistics, residuals analysis,
  * and quality indicators for the legacy atan2-based mathematical model.
- * 
+ *
  * @param frameIt: Iterator pointing to the frame containing ROLLY measurements
  */
 void TFRAMEWriter::writeROLLYReliability(TDataTreeIterator frameIt)
 {
 	auto &tmeas = (*frameIt)->measurements;
-	writeINCLReliabilityHelper(tmeas.fROLLY, "ROLLY observations",
-		&TINCLWriter::writeINCLReliabilityHeader, &TINCLWriter::writeROLLYReliabilityData);
+	writeINCLReliabilityHelper(tmeas.fROLLY, "ROLLY observations", &TINCLWriter::writeINCLReliabilityHeader, &TINCLWriter::writeROLLYReliabilityData);
 }
 
 /*
  * Common INCL Reliability Report Helper
- * 
+ *
  * Unified template function that handles both INCLY and ROLLY reliability reports.
  * Eliminates code duplication by accepting the measurement-specific functions as parameters.
- * 
+ *
  * @param measurements: Measurements container (INCLY or ROLLY)
  * @param sectionTitle: Title to write in output stream ("INCLY observations" or "ROLLY observations")
  * @param writeHeaderFunc: Function to write the header (writeINCLReliabilityHeader - common for both INCLY and ROLLY)
  * @param writeDataFunc: Function to write the reliability data (writeINCLYReliabilityData or writeROLLYReliabilityData)
  */
 template<typename MeasurementContainer, typename HeaderFunc, typename DataFunc>
-void TFRAMEWriter::writeINCLReliabilityHelper(
-	const MeasurementContainer& measurements,
-	const char* sectionTitle,
-	HeaderFunc writeHeaderFunc,
-	DataFunc writeDataFunc)
+void TFRAMEWriter::writeINCLReliabilityHelper(const MeasurementContainer &measurements, const char *sectionTitle, HeaderFunc writeHeaderFunc, DataFunc writeDataFunc)
 {
 	// Get output stream and configure INCL writer with histogram settings
 	TAStreamFormatter *stream = getStream();
@@ -1729,10 +1821,13 @@ void TFRAMEWriter::writeINCLReliabilityHelper(
 	for (const auto &rom : measurements)
 	{
 		// Get measurement list based on container type
-		const auto& measList = [&rom]() -> decltype(auto) {
-			if constexpr (std::is_same_v<MeasurementContainer, std::list<TINCLYROM>>) {
+		const auto &measList = [&rom]() -> decltype(auto) {
+			if constexpr (std::is_same_v<MeasurementContainer, std::list<TINCLYROM>>)
+			{
 				return rom.measINCLY;
-			} else {
+			}
+			else
+			{
 				return rom.measROLLY;
 			}
 		}();
@@ -1767,7 +1862,9 @@ void TFRAMEWriter::writeHLSRReliability(TDataTreeIterator frameIt)
 		{
 			if (isecws == false)
 			{
-				(*stream) << "\n" << "ECWS observations" << "\n";
+				(*stream) << "\n"
+						  << "ECWS observations"
+						  << "\n";
 				hlsrWriter.writeECWSReliabilityHeader();
 				isecws = true;
 			}
@@ -1791,7 +1888,9 @@ void TFRAMEWriter::writeWPSRReliability(TDataTreeIterator frameIt)
 		{
 			if (isecwi == false)
 			{
-				(*stream) << "\n" << "ECWI observations" << "\n";
+				(*stream) << "\n"
+						  << "ECWI observations"
+						  << "\n";
 				wpsrWriter.writeECWIReliabilityHeader();
 				isecwi = true;
 			}
@@ -1803,7 +1902,7 @@ void TFRAMEWriter::writeWPSRReliability(TDataTreeIterator frameIt)
 //////////////////////////////////////////////////////////////////////////////////////////////////////////
 // HEADER
 //////////////////////////////////////////////////////////////////////////////////////////////////////////
-void TFRAMEWriter::writeResultsPtsHeader(const TSpatialStatus::ESpatialStatus status, const int ptNumber, const std::string &refSys, bool localFRAME)
+void TFRAMEWriter::writeResultsPtsHeader(const TSpatialStatus::ESpatialStatus status, const int ptNumber, bool localFRAME)
 {
 	TAStreamFormatter *stream = getStream();
 	TPointConverter converter(stream, fProjectData->getConfig().referential);
@@ -1843,8 +1942,23 @@ void TFRAMEWriter::writeResultsPtsHeader(const TSpatialStatus::ESpatialStatus st
 	(*stream) << "\n";
 
 	(*stream) << title << separator;
+
+	std::string referentialName;
+	bool systemWithH = true;
+	if (fProjectData->getConfig().referential == TRefSystemFactory::ERefFrame::kCERNXYHsSphereSPS)
+		referentialName = "SPHE";
+	else if (fProjectData->getConfig().referential == TRefSystemFactory::ERefFrame::kCernXYHg00Machine)
+		referentialName = "RS2K";
+	else if (fProjectData->getConfig().referential == TRefSystemFactory::ERefFrame::kCernXYHg85Machine)
+		referentialName = "LEP";
+	else
+	{
+		referentialName = "OLOC";
+		systemWithH = false;
+	}
+
 	if (!localFRAME)
-		(*stream) << "(NB. = " << ptNumber << ",  REFERENTIEL = " << refSys << " )";
+		(*stream) << "(NB. = " << ptNumber << ",  REFERENTIEL = " << referentialName << " )";
 
 	(*stream) << "\n";
 
@@ -1855,10 +1969,6 @@ void TFRAMEWriter::writeResultsPtsHeader(const TSpatialStatus::ESpatialStatus st
 	(*stream).writeString(coordWidth, "X "); // X
 	(*stream).writeString(coordWidth, "Y "); // Y
 	(*stream).writeString(coordWidth, "Z "); // Z
-
-	bool systemWithH = (fProjectData->getConfig().referential == TRefSystemFactory::ERefFrame::kCERNXYHsSphereSPS
-		|| fProjectData->getConfig().referential == TRefSystemFactory::ERefFrame::kCernXYHg00Machine
-		|| fProjectData->getConfig().referential == TRefSystemFactory::ERefFrame::kCernXYHg85Machine);
 
 	if (!localFRAME && systemWithH)
 	{
@@ -1894,7 +2004,8 @@ void TFRAMEWriter::writeResultsPtsHeader(const TSpatialStatus::ESpatialStatus st
 	(*stream).writeString(coordResWidth, "(MM)"); // X offset units
 	(*stream).writeString(coordResWidth, "(MM)"); // Y offset units
 	(*stream).writeString(coordResWidth, "(MM)"); // Z offset units
-	(*stream) << "\n" << "\n";
+	(*stream) << "\n"
+			  << "\n";
 }
 
 void TFRAMEWriter::writeEllipsHeader()
@@ -1905,7 +2016,9 @@ void TFRAMEWriter::writeEllipsHeader()
 	int nameWidth = getNameWidth();
 	int coordWidth = getCoordWidth();
 
-	*stream << "\n" << "ABSOLUTE ERROR ELLIPSES" << "\n";
+	*stream << "\n"
+			<< "ABSOLUTE ERROR ELLIPSES"
+			<< "\n";
 
 	/////////////////////////////////////////////////////////////////////////////////////////////
 	// First line
@@ -1937,7 +2050,9 @@ void TFRAMEWriter::writeEllipsoidHeader()
 	int nameWidth = getNameWidth();
 	int coordWidth = getCoordWidth();
 
-	*stream << "\n" << "ABSOLUTE ERROR ELLIPSOIDS" << "\n";
+	*stream << "\n"
+			<< "ABSOLUTE ERROR ELLIPSOIDS"
+			<< "\n";
 
 	/////////////////////////////////////////////////////////////////////////////////////////////
 	// First line
@@ -2050,9 +2165,8 @@ void TFRAMEWriter::writeResultsPtsData(AdjPointIter pt, bool localFRAME)
 			TLength(estimatedValue.getX() - provisionalValue.getX()), TLength(estimatedValue.getY() - provisionalValue.getY()),
 			TLength(estimatedValue.getZ() - provisionalValue.getZ()), ""); /*offset*/
 
+		// write the full 3x3 covariance matrix in ROOT
 		*stream << " full covar in ROOT (";
-		// write full covariance matrix
-		// std::cout << covarianceMatrix << std::endl;
 		for (int row = 0; row < 3; row++)
 		{
 			for (int col = 0; col < 3; col++)
@@ -2110,24 +2224,4 @@ void TFRAMEWriter::writeEllipsoidData(AdjPointIter &pt)
 	stream->writeDouble(coordWidth, coordResWidth, ell.lz * M2MM);
 	stream->writeStringLeft(nameWidth, pt->getFrameTreePosition().node->data->frame.getName());
 	*stream << "\n";
-}
-
-void TFRAMEWriter::transfXYH2XYZ(TPositionVector &pv, const TRefSystemFactory::ERefFrame &rf)
-{
-	if (rf == TRefSystemFactory::ERefFrame::kCERNXYHsSphereSPS)
-		TXYH2CCS::XYHs2CCS(pv);
-	else if (rf == TRefSystemFactory::ERefFrame::kCernXYHg00Machine)
-		TXYH2CCS::XYHg2000Machine2CCS(pv);
-	else if (rf == TRefSystemFactory::ERefFrame::kCernXYHg85Machine)
-		TXYH2CCS::XYHg1985Machine2CCS(pv);
-}
-
-void TFRAMEWriter::transfXYZ2XYH(TPositionVector &pv, const TRefSystemFactory::ERefFrame &rf)
-{
-	if (rf == TRefSystemFactory::ERefFrame::kCERNXYHsSphereSPS)
-		TXYH2CCS::CCS2XYHs(pv);
-	else if (rf == TRefSystemFactory::ERefFrame::kCernXYHg00Machine)
-		TXYH2CCS::CCS2XYHg2000Machine(pv);
-	else if (rf == TRefSystemFactory::ERefFrame::kCernXYHg85Machine)
-		TXYH2CCS::CCS2XYHg1985Machine(pv);
 }

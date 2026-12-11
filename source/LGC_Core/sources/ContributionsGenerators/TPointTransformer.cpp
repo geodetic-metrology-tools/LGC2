@@ -32,15 +32,19 @@ TPointTransformer::TPointTransformer(const TDataTree *tree, const TRefSystemFact
 //////////////////////////////
 void TPointTransformer::updateTransformations()
 {
-	for (std::list<TLOR2LOR>::iterator it = fLORTrafo.begin(); it != fLORTrafo.end(); ++it)
+	for (auto &lorPair : fLORTrafoMap)
 	{
-		it->updateTree();
+		lorPair.second.updateTree();
 	}
 	fLastStationPtName = "";
 	fMLAused = false;
 }
 
-void TPointTransformer::transformPointsToMLASystem(std::string originName, TPositionVector &originOfMLAPos, TPositionVector &additPointPos)
+////////////////////////////////////////
+// Transformations related functions
+////////////////////////////////////////
+
+void TPointTransformer::transformPointsToMLASystem(const std::string &originName, TPositionVector &originOfMLAPos, TPositionVector &additPointPos)
 {
 	if (!(fLastStationPtName == originName) || !fMLAused)
 	{
@@ -53,9 +57,32 @@ void TPointTransformer::transformPointsToMLASystem(std::string originName, TPosi
 	originOfMLAPos.setZ(TLength(0.0));
 }
 
-////////////////////////////////////////
-// Transformations related functions
-////////////////////////////////////////
+void TPointTransformer::transformVectorToMLASystem(const std::string &originName, const TPositionVector &originOfMLAPos, TFreeVector &freeVector)
+{
+	if (!(fLastStationPtName == originName) || !fMLAused)
+	{
+		set2MLATransformation(originOfMLAPos);
+		fLastStationPtName = originName;
+	}
+	transform2MLA(freeVector);
+}
+
+TFreeVector TPointTransformer::getLocalVerticalInCCS(const std::string &originName, const TPositionVector &pos)
+{
+	TFreeVector v(0, 0, 1, TCoordSysFactory::k3DCartesian);
+	if (fRefFrame != TRefSystemFactory::ERefFrame::kLocalRefFrame)
+	{
+		if (!(fLastStationPtName == originName) || !fMLAused)
+		{
+			set2MLATransformation(pos);
+			fLastStationPtName = originName;
+		}
+		transformMLA2CGRF(v);
+		transformCGRF2CCS(v);
+	}
+	return v;
+}
+
 void TPointTransformer::transform2MLA(TPositionVector &pv)
 {
 	fccs2cgrf.transform(pv);
@@ -113,7 +140,6 @@ void TPointTransformer::transformCGRF2CCS(TFreeVector &fv)
 	fccs2cgrf.transformInverse(fv);
 }
 
-
 // Set a new origin of LA system, initialize the transformation
 void TPointTransformer::set2MLATransformation(TPositionVector originInCCS)
 {
@@ -138,63 +164,16 @@ const TLOR2LOR &TPointTransformer::getLORTransformation(TDataTreeIterator origin
 	std::string destinationFrameName = destinationTreePos->get()->frame.getName();
 
 	std::string trafoName = originalFrameName + destinationFrameName;
-	std::list<TLOR2LOR>::iterator trafoIt;
-	auto it = fLORTrafoNameMap.find(trafoName);
-	if (it != fLORTrafoNameMap.end())
+
+	auto it = fLORTrafoMap.find(trafoName);
+
+	if (it != fLORTrafoMap.end())
 	{
-		trafoIt = it->second;
+		return it->second;
 	}
 	else
 	{
-		trafoIt = fLORTrafo.end();
-	}
-	if (trafoIt != fLORTrafo.end())
-	{
-		return *trafoIt;
-	}
-	else
-	{
-		fLORTrafo.emplace_back(TLOR2LOR(originalTreePos, destinationTreePos, trafoName));
-		// Update the iterator to the newly inserted element
-		trafoIt = std::prev(fLORTrafo.end());
-
-		// Add the iterator to the map
-		fLORTrafoNameMap[trafoName] = trafoIt;
-		return *trafoIt;
-	}
-
-}
-
-void TPointTransformer::transformCCS22DH(TPositionVector &pv)
-{
-	// check if the position vector is defined in 3d cartesian system, the k2DCartesian is not used in LGC
-	if (pv.getCoordSys() != TCoordSysFactory::ECoordSys::k3DCartesian)
-		throw std::runtime_error("TPointTransformer::transformCCS22DH attempting to transform a 2D+H vector instead of a 3D vector");
-
-	if (fGeoidModel != TRefSystemFactory::EGeoid::kNoGeoid)
-	{
-		if (fGeoidModel == TRefSystemFactory::EGeoid::kCGSphere)
-			TXYH2CCS::CCS2XYHs(pv);
-		else if (fGeoidModel == TRefSystemFactory::EGeoid::kCG2000Machine)
-			TXYH2CCS::CCS2XYHg2000Machine(pv);
-		else if (fGeoidModel == TRefSystemFactory::EGeoid::kCG1985Machine)
-			TXYH2CCS::CCS2XYHg1985Machine(pv);
-	}
-}
-
-void TPointTransformer::transform2DH2CCS(TPositionVector &pv)
-{
-	// check if the position vector is defined in 2D+H, the other TCoordSysFactory::ECoordSys are not used in LGC
-	if (pv.getCoordSys() != TCoordSysFactory::ECoordSys::k2DPlusH)
-		throw std::runtime_error("TPointTransformer::transform2DH2CCS attempting to transform a 3D vector instead of a 2D+H vector");
-
-	if (fGeoidModel != TRefSystemFactory::EGeoid::kNoGeoid)
-	{
-		if (fGeoidModel == TRefSystemFactory::EGeoid::kCGSphere)
-			TXYH2CCS::XYHs2CCS(pv);
-		else if (fGeoidModel == TRefSystemFactory::EGeoid::kCG2000Machine)
-			TXYH2CCS::XYHg2000Machine2CCS(pv);
-		else if (fGeoidModel == TRefSystemFactory::EGeoid::kCG1985Machine)
-			TXYH2CCS::XYHg1985Machine2CCS(pv);
+		it = fLORTrafoMap.emplace(trafoName, TLOR2LOR(originalTreePos, destinationTreePos, trafoName)).first;
+		return it->second;
 	}
 }
