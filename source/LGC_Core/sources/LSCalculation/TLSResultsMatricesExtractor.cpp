@@ -618,7 +618,7 @@ void TLSResultsMatricesExtractor::extractECWIROMObs(const TLSResultsMatrices &rm
 void TLSResultsMatricesExtractor::extractPointSigmaOffset(LGCAdjustablePoint &point)
 {
 	pointSigmaData &ptSigma = point.getPointSigmaData();
-	ptSigma.fRotRes = ptSigma.calcRotOffset(point, fDataSet);
+	ptSigma.fRotRes = ptSigma.calcRotOffset(point, fDataSet) - ptSigma.fObsOffset;
 	for (int j = 0; j < 3; j++)
 	{
 		double sigma = ptSigma.fSigmas(j);

@@ -304,6 +304,9 @@ void TLSSimulation::simulateValues()
 		// In every node go through the OBSXYZ measurements
 		updateOBSXYZSimValues(itTree.node->data->measurements.fOBSXYZ);
 	}
+
+	// Simulate the observed offsets of the points with sigma
+	updatePointSigmaSimValues();
 }
 
 void TLSSimulation::updateDVERSimValues(std::list<TDVER> &dver)
@@ -601,6 +604,34 @@ void TLSSimulation::updateOBSXYZSimValues(std::list<TOBSXYZ> &obsxyz)
 		itOBSXYZ.obsValue.setX(TLength(getSimulatedValue(calcX, sigmaX)));
 		itOBSXYZ.obsValue.setY(TLength(getSimulatedValue(calcY, sigmaY)));
 		itOBSXYZ.obsValue.setZ(TLength(getSimulatedValue(calcZ, sigmaZ)));
+	}
+}
+
+void TLSSimulation::updatePointSigmaSimValues()
+{
+	for (auto &pt : fData.getPoints())
+	{
+		if (!pt.hasPointSigma())
+			continue;
+
+		pointSigmaData &ptSigma = pt.getPointSigmaData();
+		Eigen::Vector3d perturbation = Eigen::Vector3d::Zero();
+		if (ptSigma.fHasApriCovMat)
+		{
+			// correlated noise: L u with L the Cholesky factor of the a-priori covariance matrix and u standard normal
+			const Eigen::Matrix3d cholFactor = ptSigma.fApriCovMat.llt().matrixL();
+			Eigen::Vector3d stdNormal;
+			for (int j = 0; j < 3; j++)
+				stdNormal(j) = getSimulatedValue(0.0, 1.0);
+			perturbation = cholFactor * stdNormal;
+		}
+		else
+		{
+			// noise on the components that are observations; constraint (sigma 0) and ignored (NaN) components stay exact
+			for (int j : ptSigma.fRelObsIdx)
+				perturbation(j) = getSimulatedValue(0.0, ptSigma.fSigmas(j));
+		}
+		ptSigma.fObsOffset = ptSigma.calcRotOffset(pt, &fData) + perturbation;
 	}
 }
 

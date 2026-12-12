@@ -36,7 +36,9 @@ struct pointSigmaData
 	int firstObsIdx, firstCIdx;
 	// which indices are interpreted as observations and which as constraints
 	std::vector<int> fRelObsIdx, fRelCIdx;
-	// the rotated offset
+	// the observed offset in the rotated space: zero in an adjustment of the input, set by SIMU and by the evaluator
+	Eigen::Vector3d fObsOffset;
+	// the residual in the rotated space: rotMat (est-prov) - fObsOffset
 	Eigen::Vector3d fRotRes;
 	Eigen::Vector3d fRotResNormalized;
 	// the a-posteriori covar matrix (in the rotated coordinate system)
@@ -54,6 +56,7 @@ struct pointSigmaData
 		fHasSigmaValues({false, false, false}),
 		firstObsIdx(-1),
 		firstCIdx(-1),
+		fObsOffset(Eigen::Vector3d::Zero()),
 		fRotRes(Eigen::Vector3d::Constant(NAN)),
 		fRotResNormalized(Eigen::Vector3d::Constant(NAN)),
 		fRotCovar(Eigen::Matrix3d::Constant(NAN)) {};
@@ -69,7 +72,12 @@ struct pointSigmaData
 		TRotationMatrix loc2Rot = rot2Loc.inverse();
 		fRotMat = loc2Rot.getMat();
 	}
+	// provisional position in the coordinate system of the estimate (CCS for a position given in 2D + H)
+	static Eigen::Vector3d calcProvisionalVector(const LGCAdjustablePoint &pt, const TLGCData *fData);
+	// rotMat (est - prov)
 	Eigen::Vector3d calcRotOffset(const LGCAdjustablePoint &pt, const TLGCData *fData) const;
+	// observed position prov + rotMat^T fObsOffset, in the coordinate system of the provisional value
+	TPositionVector calcObservedPosition(const LGCAdjustablePoint &pt, const TLGCData *fData) const;
 
 #if USE_SERIALIZER
 	// Inherited via Serializable

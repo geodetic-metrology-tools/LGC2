@@ -350,7 +350,7 @@ Eigen::Matrix3d LGCAdjustablePoint::transformCovar(const LGCAdjustablePoint &pv,
 	}
 }
 
-Eigen::Vector3d pointSigmaData::calcRotOffset(const LGCAdjustablePoint &pt, const TLGCData *fData) const
+Eigen::Vector3d pointSigmaData::calcProvisionalVector(const LGCAdjustablePoint &pt, const TLGCData *fData)
 {
 	TPositionVector provVal = pt.getProvisionalValue();
 
@@ -359,8 +359,28 @@ Eigen::Vector3d pointSigmaData::calcRotOffset(const LGCAdjustablePoint &pt, cons
 		TPointTransformer fPointTransfo(&fData->getTree(), fData->getConfig().referential);
 		TXYH2CCS::XYH2CCS(provVal, fPointTransfo.getGeoid());
 	}
+	return provVal.toRealVector();
+}
 
-	Eigen::Vector3d provValVect = provVal.toRealVector();
+TPositionVector pointSigmaData::calcObservedPosition(const LGCAdjustablePoint &pt, const TLGCData *fData) const
+{
+	TPositionVector observed = pt.getProvisionalValue();
+	if (fObsOffset.isZero(0.0))
+		return observed;
+
+	const bool is2DPlusH = observed.getCoordSys() == TCoordSysFactory::k2DPlusH;
+	TPointTransformer fPointTransfo(&fData->getTree(), fData->getConfig().referential);
+	if (is2DPlusH)
+		TXYH2CCS::XYH2CCS(observed, fPointTransfo.getGeoid());
+	const Eigen::Vector3d observedVect = observed.toRealVector() + fRotMat.transpose() * fObsOffset;
+	observed = TPositionVector(observedVect(0), observedVect(1), observedVect(2), TCoordSysFactory::k3DCartesian);
+	if (is2DPlusH)
+		TXYH2CCS::CCS2XYH(observed, fPointTransfo.getGeoid());
+	return observed;
+}
+
+Eigen::Vector3d pointSigmaData::calcRotOffset(const LGCAdjustablePoint &pt, const TLGCData *fData) const
+{
 	Eigen::Vector3d estValVect = pt.getEstimatedValue().toRealVector();
-	return fRotMat * (estValVect - provValVect);
+	return fRotMat * (estValVect - calcProvisionalVector(pt, fData));
 }

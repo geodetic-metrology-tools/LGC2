@@ -2196,11 +2196,10 @@ pointSigmaContrib TContributionsGenerator::getPointSigmaContrib(LGCAdjustablePoi
 {
 	// model is:
 	// min |weightMat*V|^2
-	// rotMat (est-prov)+V=0
-	// the left product is the rotated offset
+	// rotMat (est-prov) - obsOffset + V = 0
+	// rotMat (est-prov) is the calculated offset in the rotated space, obsOffset the observed one
 	const pointSigmaData &ptSigma = pt.getPointSigmaData();
-	Eigen::Vector3d rotOffset = ptSigma.calcRotOffset(pt, data);
-	return pointSigmaContrib({rotOffset});
+	return pointSigmaContrib({ptSigma.calcRotOffset(pt, data) - ptSigma.fObsOffset});
 }
 
 SagPairContrib TContributionsGenerator::getSagPairContrib(const TLGCSagConstraintPair &sagPair, const TLGCData &data)

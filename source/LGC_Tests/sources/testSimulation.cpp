@@ -142,5 +142,41 @@ void object::test<2>()
 	ensure_equals("Estimated TY", trafoPar.tY.getMetresValue(), 3.0, 1e-10);
 	ensure_equals("Estimated TZ", trafoPar.tZ.getMetresValue(), 7.0, 1e-10);
 }
+template<>
+template<>
+void object::test<3>()
+{
+	set_test_name("Testing the simulation of points with sigma");
+	std::stringstream infiler(Simu::POINT_SIGMA);
+	projTest->getFileLogger().writeReportHeader("LGC output file");
+	ensure_equals("Reading file successful", r.read(infiler), true);
+	std::string outfileLocation = (std::filesystem::temp_directory_path() / "SIMU_POINT_SIGMA_test.txt").string();
+	TLGCApp testApp("dummy_string", outfileLocation, 80);
+	std::shared_ptr<TAStreamFormatter> streamFormatter;
+	testApp.initializeStream(projTest, outfileLocation, streamFormatter);
+	auto writerPointer = std::make_shared<TSimulationOutputFileWriter>(streamFormatter.get(), projTest.get());
+	TLGCCalculation calcul(projTest);
+	ensure("Simulation successful", static_cast<bool>(calcul.computeResults(writerPointer)));
+
+	// the data holds the last simulation
+	const auto offsetOf = [this](const std::string &name) { return projTest->getPoints().getObject(name).getPointSigmaData().fObsOffset; };
+	const auto shiftOf = [this](const std::string &name) {
+		const LGCAdjustablePoint &pt = projTest->getPoints().getObject(name);
+		return Eigen::Vector3d((pt.getEstimatedValue() - pt.getProvisionalValue()).toRealVector());
+	};
+	// A: X and Y are fixed by sigma 0 and get no noise, Z is simulated
+	const Eigen::Vector3d offsetA = offsetOf("A");
+	ensure_equals("A: no simulated X", offsetA(0), 0.0);
+	ensure_equals("A: no simulated Y", offsetA(1), 0.0);
+	ensure("A: simulated Z", offsetA(2) != 0.0);
+	ensure_equals("A: Z estimated at its simulated observation", shiftOf("A")(2), offsetA(2), 1e-12);
+	// C: correlated noise in all three coordinates, the point is estimated at its simulated observation
+	const Eigen::Vector3d offsetC = offsetOf("C");
+	ensure("C: simulated X, Y and Z", (offsetC.array() != 0.0).all());
+	ensure("C: estimated at its simulated observation", (shiftOf("C") - offsetC).cwiseAbs().maxCoeff() < 1e-12);
+	// B: one DVER above A
+	const TDVER &dver = projTest->getTree().begin()->get()->measurements.fDVER.front();
+	ensure_equals("B: Z(B) - Z(A) equals the simulated DVER", shiftOf("B")(2) - shiftOf("A")(2), dver.getDistance().getMetresValue(), 1e-12);
+}
 
 } // namespace tut

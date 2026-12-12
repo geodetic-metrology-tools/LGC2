@@ -383,6 +383,14 @@ void TSimFileWriter::writePoint(TDataTreeIterator frameIt)
 			zOrH = fPoint.getProvisionalValue().getZ();
 		TLength x = fPoint.getProvisionalValue().getX();
 		TLength y = fPoint.getProvisionalValue().getY();
+		if (fPoint.hasPointSigma() && !fPoint.getPointSigmaData().fObsOffset.isZero(0.0))
+		{
+			// the coordinates of a point with sigma are its observation: write the observed position (simulated in SIMU mode)
+			const TPositionVector observed = fPoint.getPointSigmaData().calcObservedPosition(fPoint, data);
+			x = observed.getX();
+			y = observed.getY();
+			zOrH = observed.getCoordSys() == TCoordSysFactory::k2DPlusH ? observed.getH() : observed.getZ();
+		}
 		(*stream) << fPoint.getName() << sep << x << sep << y << sep << zOrH << sep;
 		if (fPoint.hasPointSigma())
 		{
@@ -455,7 +463,8 @@ void TSimFileWriter::writePoint(TDataTreeIterator frameIt)
 	TSpatialStatus::ESpatialStatus previousPointType(TSpatialStatus::kUnknown);
 	for (auto &point : data->getPoints())
 	{
-		TSpatialStatus::ESpatialStatus currentPointType = point.getSpatialStatus();
+		// a point with sigma is defined in *POIN, its sigmas of 0 fix coordinates
+		TSpatialStatus::ESpatialStatus currentPointType = point.hasPointSigma() ? TSpatialStatus::ESpatialStatus::kVxyz : point.getSpatialStatus();
 		TDataTreeIterator posInTree = point.getFrameTreePosition();
 
 		if (posInTree == frameIt)

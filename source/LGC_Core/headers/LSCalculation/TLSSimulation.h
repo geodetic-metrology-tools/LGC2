@@ -105,6 +105,9 @@ private:
 
 	void updateECWISimValues(const TECWIROM &ecwiROM, std::list<TECWI> &ecws);
 
+	/// Simulate the observed offsets of the points with sigma (pseudo-observations of the point coordinates)
+	void updatePointSigmaSimValues();
+
 	/// Return a biased value (correct measurement + small error), or the correct measurement if the SIMU tag NONOISE is set
 	TReal getSimulatedValue(const TReal val, const TReal sigma);
 
