@@ -2,14 +2,19 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include <Eigen/Dense>
 
 #include <LGCAdjustablePoint.h>
 #include <Logger.hpp>
+#include <MeasDef.h>
 #include <TLSAlgorithm.h>
 #include <TLSEvaluator.h>
 #include <TReader.h>
@@ -56,6 +61,99 @@ void fillParam(const AdjustableObject &obj, Eigen::VectorXd &para)
 
 	para.middleRows(obj.getFirstUidx(), obj.getNumUnkn()) = obj.getEstVector()(obj.getRelativeUnknIndices());
 }
+
+namespace
+{
+// calls f on every measurement with rows in the observation vector, the points with sigma excluded
+template<typename F>
+void forEachMeasurement(TLGCData &data, F &&f)
+{
+	for (auto &node : data.getTree())
+	{
+		auto &measurements = node->measurements;
+		for (auto &tstn : measurements.fTSTN)
+			for (auto &rom : tstn->roms)
+			{
+				for (auto &m : rom->measPLR3D)
+					f(m);
+				for (auto &m : rom->measANGL)
+					f(m);
+				for (auto &m : rom->measZEND)
+					f(m);
+				for (auto &m : rom->measDIST)
+					f(m);
+				for (auto &m : rom->measDHOR)
+					f(m);
+				for (auto &m : rom->measECTH)
+					f(m);
+				for (auto &m : rom->measECDIR)
+					f(m);
+			}
+		for (auto &cam : measurements.fCAM)
+		{
+			for (auto &m : cam.measUVD)
+				f(m);
+			for (auto &m : cam.measUVEC)
+				f(m);
+		}
+		for (auto &edm : measurements.fEDM)
+			for (auto &m : edm.measDSPT)
+				f(m);
+		for (auto &level : measurements.fLEVEL)
+			for (auto &m : level.measDLEV)
+			{
+				f(m);
+				if (m.dhor)
+					f(*m.dhor);
+			}
+		for (auto &m : measurements.fDVER)
+			f(m);
+		for (auto &rom : measurements.fORIE)
+			for (auto &m : rom.measORIE)
+				f(m);
+		for (auto &rom : measurements.fECHO)
+			for (auto &m : rom.measECHO)
+				f(m);
+		for (auto &rom : measurements.fECVE)
+			for (auto &m : rom.measECVE)
+				f(m);
+		for (auto &rom : measurements.fECSP)
+			for (auto &m : rom.measECSP)
+				f(m);
+		for (auto &m : measurements.fRADI)
+			f(m);
+		for (auto &m : measurements.fOBSXYZ)
+			f(m);
+		for (auto &rom : measurements.fINCLY)
+			for (auto &m : rom.measINCLY)
+				f(m);
+		for (auto &rom : measurements.fROLLY)
+			for (auto &m : rom.measROLLY)
+				f(m);
+		for (auto &rom : measurements.fECWS)
+			for (auto &m : rom.measECWS)
+				f(m);
+		for (auto &rom : measurements.fECWI)
+			for (auto &m : rom.measECWI)
+				f(m);
+		if (measurements.fPDOR.isInitialised())
+			f(measurements.fPDOR);
+	}
+}
+
+// the misclosure of RADI is the distance to the line at the given bearing, the bearing is no observed value
+template<typename TMeas>
+constexpr bool hasObservedValue()
+{
+	return !std::is_same_v<TMeas, TRADI>;
+}
+
+std::string describeObservationRow(const TLGCData &data, int row)
+{
+	const auto line = data.fObsIndexToLineNumber.find(row);
+	return "Observation " + std::to_string(row) + (line != data.fObsIndexToLineNumber.end() ? " (input line " + std::to_string(line->second) + ")" : "");
+}
+} // namespace
 
 TLSEvaluator::TLSEvaluator(std::shared_ptr<TLGCData> data) : iMat(std::make_unique<TLSInputMatrices>())
 {
@@ -105,7 +203,7 @@ void TLSEvaluator::checkIsUptoDate() const
 void TLSEvaluator::checkCovarianceValid() const
 {
 	if (!fCovarianceValid)
-		throw std::logic_error("Covariances are available after a successful solve, until the parameters are set");
+		throw std::logic_error("Covariances are available after a successful solve, until the parameters or the observations are set");
 }
 
 Eigen::VectorXd TLSEvaluator::getEstParams() const
@@ -236,6 +334,74 @@ TDenseMatrix TLSEvaluator::getRelativeCovariance(const std::string &point1, cons
 	checkCovarianceValid();
 	TVector diff;
 	return fData->propagateCovariance(TLSCalcRelativeErrorPoint::differenceDerivative(fData.get(), point1, point2, frame, diff));
+}
+
+Eigen::VectorXd TLSEvaluator::getObservations() const
+{
+	const int nbObs = fData->fUEOIndices.OIndex;
+	Eigen::VectorXd obs = Eigen::VectorXd::Constant(nbObs, std::numeric_limits<double>::quiet_NaN());
+	std::vector<bool> mapped(nbObs, false);
+	forEachMeasurement(*fData, [&](auto &meas) {
+		const int first = meas.getFirstObservationIndex();
+		const int dim = meas.getObsDim();
+		std::fill(mapped.begin() + first, mapped.begin() + first + dim, true);
+		if constexpr (hasObservedValue<std::decay_t<decltype(meas)>>())
+			obs.segment(first, dim) = meas.getObsVector();
+	});
+	for (const auto &pt : fData->getPoints())
+	{
+		if (!pt.hasPointSigma())
+			continue;
+		const pointSigmaData &ptSigma = pt.getPointSigmaData();
+		if (ptSigma.fRelObsIdx.empty())
+			continue;
+		// the observed position rotMat prov + fObsOffset, as for OBSXYZ the coordinates themselves
+		const Eigen::Vector3d observed = ptSigma.fRotMat * pointSigmaData::calcProvisionalVector(pt, fData.get()) + ptSigma.fObsOffset;
+		for (int i = 0; i < static_cast<int>(ptSigma.fRelObsIdx.size()); ++i)
+		{
+			mapped[ptSigma.firstObsIdx + i] = true;
+			obs(ptSigma.firstObsIdx + i) = observed(ptSigma.fRelObsIdx[i]);
+		}
+	}
+	for (int row = 0; row < nbObs; ++row)
+		if (!mapped[row])
+			throw std::logic_error(describeObservationRow(*fData, row) + " belongs to no measurement");
+	return obs;
+}
+
+void TLSEvaluator::setObservations(const Eigen::VectorXd &obs)
+{
+	if (obs.size() != fData->fUEOIndices.OIndex)
+		throw std::runtime_error("observation vector has wrong dimension, expected: " + std::to_string(fData->fUEOIndices.OIndex) + ", actual: " + std::to_string(obs.size()));
+	// check every row before changing a measurement
+	const Eigen::VectorXd current = getObservations();
+	for (int row = 0; row < obs.size(); ++row)
+	{
+		if (std::isnan(current(row)) && !std::isnan(obs(row)))
+			throw std::invalid_argument(describeObservationRow(*fData, row) + " belongs to a RADI and has no observed value: it must stay NaN");
+		if (!std::isnan(current(row)) && !std::isfinite(obs(row)))
+			throw std::invalid_argument(describeObservationRow(*fData, row) + " must be finite");
+	}
+	isUptoDate = false;
+	fCovarianceValid = false;
+	forEachMeasurement(*fData, [&](auto &meas) {
+		if constexpr (hasObservedValue<std::decay_t<decltype(meas)>>())
+			meas.setObsVector(obs.segment(meas.getFirstObservationIndex(), meas.getObsDim()));
+	});
+	for (auto &pt : fData->getPoints())
+	{
+		if (!pt.hasPointSigma())
+			continue;
+		pointSigmaData &ptSigma = pt.getPointSigmaData();
+		if (ptSigma.fRelObsIdx.empty())
+			continue;
+		const Eigen::Vector3d rotatedProvisional = ptSigma.fRotMat * pointSigmaData::calcProvisionalVector(pt, fData.get());
+		for (int i = 0; i < static_cast<int>(ptSigma.fRelObsIdx.size()); ++i)
+		{
+			const int j = ptSigma.fRelObsIdx[i];
+			ptSigma.fObsOffset(j) = obs(ptSigma.firstObsIdx + i) - rotatedProvisional(j);
+		}
+	}
 }
 
 void TLSEvaluator::setParameters(const Eigen::VectorXd &para)

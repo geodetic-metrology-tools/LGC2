@@ -7,14 +7,29 @@
 #include <tut/tut.hpp>
 #pragma warning(pop)
 
+#include <cmath>
+#include <limits>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
 #include <Behavior.h>
 
+#include "MeasDef.h"
 #include "TLSEvaluator.h"
 #include "TLSInputMatrices.h"
 #include "TLSTrustRegionLM.h"
+#include "TUVD.h"
+#include "TUVEC.h"
 #include "testEvaluator.h"
 // testing on some input files
+#include "testCAM.h"
+#include "testCONSI.h"
+#include "testINCL.h"
 #include "testMixingObservation.h"
+#include "testNonTSTNmeas.h"
+#include "testPointGroupConstraints.h"
 #include "testPointWithSigma.h"
 
 namespace tut
@@ -103,6 +118,128 @@ void object::test<3>()
 
 	// Every unknown index must survive setParameters() followed by getEstParams().
 	ensure_equals("Problem with setter/getter of evaluator object.", myEvaluator.testParameterSetAndGet(), true);
+}
+template<>
+template<>
+void object::test<4>()
+{
+	set_test_name("Observation vector: L + e changes the misclosure W = F(x) - L by -e for every measurement type");
+	const std::vector<std::pair<std::string, const char *>> inputs = {
+		{"ANGL ZEND DIST OBSXYZ", MixObs::TSTN_FrameContribTest},
+		{"PLR3D", Consi::CONSI_keyword_active},
+		{"DSPT", pointConstraintTest::constraintDetection_pyramidFull},
+		{"DLEV", TestNonTSTN::dlev_4},
+		{"ECHO", TestNonTSTN::ECHO_SCALE_READ},
+		{"ORIE", TestNonTSTN::ORIE_TRGT_READ},
+		{"DVER", TestNonTSTN::DVER_INSTR},
+		{"RADI", TestNonTSTN::RADI_INSTR},
+		{"UVD UVEC", TestCAM::UVEC_HEMISPHERE},
+		{"INCLY ROLLY", TestINCL::INCLY_ROLLY_CONTRIBUTION_TEST},
+		{"point with sigma", pointWithSigma::computation1},
+	};
+	for (const auto &[types, input] : inputs)
+	{
+		const auto msg = [&types = types](const std::string &what) { return types + ": " + what; };
+		std::stringstream infiler(input);
+		std::unique_ptr<TLSEvaluator> evaluator;
+		try
+		{
+			evaluator = std::make_unique<TLSEvaluator>(infiler);
+		}
+		catch (const std::exception &ex)
+		{
+			fail(msg(std::string("the input cannot be loaded: ") + ex.what()).c_str());
+		}
+		TLSEvaluator &ev = *evaluator;
+		ensure(msg("evaluate").c_str(), ev.evaluate());
+		const Eigen::VectorXd W0 = ev.getMisclosure();
+		const Eigen::VectorXd L0 = ev.getObservations();
+		ensure_equals(msg("one value per observation row").c_str(), static_cast<int>(L0.size()), static_cast<int>(ev.getIndices().OIndex));
+		ensure(msg("the input holds observations").c_str(), L0.size() > 0);
+
+		// a different change in every row; the NaN rows have no observed value and stay NaN
+		Eigen::VectorXd e = Eigen::VectorXd::LinSpaced(L0.size(), 1e-6, 1e-6 * L0.size());
+		int nbNaN = 0;
+		for (int row = 0; row < L0.size(); ++row)
+			if (std::isnan(L0(row)))
+			{
+				e(row) = 0.0;
+				++nbNaN;
+			}
+		if (types == "RADI")
+			ensure(msg("rows without observed value are NaN").c_str(), nbNaN > 0);
+		else
+			ensure_equals(msg("every row holds an observed value").c_str(), nbNaN, 0);
+
+		ev.setObservations(L0 + e);
+		ensure(msg("evaluate after setObservations").c_str(), ev.evaluate());
+		ensure(msg("the misclosure changes by -e").c_str(), (ev.getMisclosure() - W0 + e).cwiseAbs().maxCoeff() < 1e-10);
+
+		ev.setObservations(L0);
+		ev.evaluate();
+		ensure(msg("setting L0 again restores the misclosure").c_str(), (ev.getMisclosure() - W0).cwiseAbs().maxCoeff() < 1e-12);
+
+		// the direction of UVD and UVEC is set from its x and y, z keeps the observed hemisphere
+		int nbBehind = 0;
+		for (const auto &node : ev.getData().getTree())
+			for (const auto &cam : node->measurements.fCAM)
+			{
+				for (const auto &m : cam.measUVD)
+				{
+					ensure(msg("UVD z on the observed side").c_str(), m.getVectorValue().getZ().getMetresValue() * m.signUz > 0.0);
+					nbBehind += m.signUz < 0.0;
+				}
+				for (const auto &m : cam.measUVEC)
+				{
+					ensure(msg("UVEC z on the observed side").c_str(), m.getVectorValue().getZ().getMetresValue() * m.signUz > 0.0);
+					nbBehind += m.signUz < 0.0;
+				}
+			}
+		if (types == "UVD UVEC")
+			ensure(msg("the input holds observations with negative z").c_str(), nbBehind > 0);
+	}
+}
+template<>
+template<>
+void object::test<5>()
+{
+	set_test_name("Observation vector: invalid vectors are refused and change nothing");
+	const auto refused = [](TLSEvaluator &ev, const Eigen::VectorXd &obs) {
+		try
+		{
+			ev.setObservations(obs);
+		}
+		catch (const std::exception &)
+		{
+			return true;
+		}
+		return false;
+	};
+
+	// RADI: its row holds no observed value
+	std::stringstream radiInput(TestNonTSTN::RADI_INSTR);
+	TLSEvaluator radi(radiInput);
+	radi.evaluate();
+	const Eigen::VectorXd radiW0 = radi.getMisclosure();
+	Eigen::VectorXd obs = radi.getObservations();
+	ensure("The RADI row is NaN.", obs.size() == 1 && std::isnan(obs(0)));
+	obs(0) = 0.0;
+	ensure("A value for a RADI is refused.", refused(radi, obs));
+	ensure("The refused vector changes nothing.", radi.evaluate() && (radi.getMisclosure() - radiW0).cwiseAbs().maxCoeff() == 0.0);
+
+	std::stringstream infiler(pointWithSigma::computation1);
+	TLSEvaluator ev(infiler);
+	ev.evaluate();
+	const Eigen::VectorXd W0 = ev.getMisclosure();
+	const Eigen::VectorXd L0 = ev.getObservations();
+	ensure("A vector of the wrong size is refused.", refused(ev, Eigen::VectorXd::Zero(L0.size() + 1)));
+	for (int row = 0; row < L0.size(); ++row)
+	{
+		obs = L0;
+		obs(row) = std::numeric_limits<double>::quiet_NaN();
+		ensure("NaN for an observation is refused.", refused(ev, obs));
+	}
+	ensure("The refused vectors change nothing.", ev.evaluate() && (ev.getMisclosure() - W0).cwiseAbs().maxCoeff() == 0.0);
 }
 
 }; // namespace tut

@@ -217,6 +217,26 @@ extern "C"
 		CATCH_ERR
 	}
 
+	int lgcEvaluatorGetObservations(LGCEvaluator ev, double **outData, int *outLen)
+	{
+		try
+		{
+			eigenVecToArray(EV(ev).getObservations(), outData, outLen);
+			return 0;
+		}
+		CATCH_ERR
+	}
+
+	int lgcEvaluatorSetObservations(LGCEvaluator ev, const double *data, int len)
+	{
+		try
+		{
+			EV(ev).setObservations(Eigen::Map<const Eigen::VectorXd>(data, len));
+			return 0;
+		}
+		CATCH_ERR
+	}
+
 	// --- Sparse matrices -------------------------------------------------------
 
 	int lgcEvaluatorGetFirstDesignMatrix(LGCEvaluator ev, int **outRows, int **outCols, double **outVals, int *outNnz, int *outNrows, int *outNcols)

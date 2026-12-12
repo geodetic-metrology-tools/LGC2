@@ -481,3 +481,82 @@ def test_covariance_invalid_requests(chain):
         chain.propagateCovariance(np.ones((1, n + 1)))
     with pytest.raises(RuntimeError, match="not found"):
         chain.getRelativeCovariance("P1", "P10", "NOFRAME")
+
+
+# ---------------------------------------------------------------------------
+# Observations
+# ---------------------------------------------------------------------------
+
+POINT_SIGMA_INPUT = """*TITR
+Point with sigma and an OBSXYZ of it
+*OLOC
+*INSTR
+*POIN
+A 1 2 3 SX 1 SY 2 SZ 3
+*OBSXYZ
+A 1 2 3 1 1 1
+*END
+"""
+
+
+def test_observations_get():
+    ev = pyLGC.Evaluator(CHAIN_FILE)
+    L = ev.getObservations()
+    # the ten DVER of the chain, all 0
+    assert len(L) == ev.getProblemDimensions().OIndex == 10
+    assert norm(L, np.inf) == 0.0
+
+
+def test_observations_change_misclosure():
+    ev = pyLGC.Evaluator(CHAIN_FILE)
+    ev.evaluate()
+    w0 = ev.getMisclosure()
+    e = np.linspace(1e-6, 1e-5, 10)
+    ev.setObservations(ev.getObservations() + e)
+    with pytest.raises(RuntimeError, match="evaluate"):
+        ev.getMisclosure()
+    ev.evaluate()
+    # W = F(x) - L at unchanged parameters
+    assert norm(ev.getMisclosure() - w0 + e, np.inf) < 1e-15
+
+
+def test_solve_uses_observations():
+    ev = pyLGC.Evaluator(CHAIN_FILE)
+    ev.setObservations(np.full(10, 1e-3))
+    ok, _ = ev.solve()
+    assert ok
+    # DVER Pi Pj d means Z(Pj) - Z(Pi) = d: from the fixed P0 the chain climbs 1 mm per point
+    for k in range(1, 11):
+        assert abs(ev.getPoint(f"P{k}").getEstVector()[2] - k * 1e-3) < 1e-12
+    # the covariances do not depend on the observations
+    assert abs(ev.getPointCovariance("P10")[2, 2] - 10e-6) < 1e-15
+    ev.setObservations(ev.getObservations())
+    with pytest.raises(RuntimeError, match="solve"):
+        ev.getPointCovariance("P10")
+
+
+def test_set_observations_wrong_dimension():
+    ev = pyLGC.Evaluator(CHAIN_FILE)
+    with pytest.raises(RuntimeError, match="wrong dimension"):
+        ev.setObservations(np.zeros(11))
+
+
+def test_observations_point_with_sigma(tmp_path):
+    path = tmp_path / "pointSigma.lgc2"
+    path.write_text(POINT_SIGMA_INPUT)
+    ev = pyLGC.Evaluator(str(path))
+    L = ev.getObservations()
+    # OBSXYZ first, then the point with sigma, observed at its provisional coordinates
+    assert norm(L - [1.0, 2.0, 3.0, 1.0, 2.0, 3.0], np.inf) == 0.0
+    # observe A 1 mm further in X, Y and Z through its sigmas (1, 2, 3 mm) against the OBSXYZ (1, 1, 1 mm):
+    # the weighted means move by 1/2, 1/5 and 1/10 mm
+    L[3:] += 1e-3
+    ev.setObservations(L)
+    ok, _ = ev.solve()
+    assert ok
+    A = ev.getPoint("A").getEstVector()
+    assert norm(A - [1.0005, 2.0002, 3.0001], np.inf) < 1e-12
+    bad = L.copy()
+    bad[3] = np.nan
+    with pytest.raises(RuntimeError, match="finite"):
+        ev.setObservations(bad)

@@ -335,6 +335,22 @@ loaded from an LGC input file.
 \item[\code{getConstraintMisclosure() -> numpy.ndarray}]
     Return the constraint misclosure $W_2 = C(x_k) \in \mathbb{R}^{n_C}$.
     Requires a preceding \code{evaluate()}.
+
+\item[\code{getObservations() -> numpy.ndarray}]
+    Return the observation vector $L \in \mathbb{R}^{n_L}$ in radians
+    and metres. As for \code{*OBSXYZ}, a point with sigma contributes
+    its observed coordinates, rotated by its angles if given (CCS for a
+    position given in 2D + H); for the input as read they are the
+    provisional coordinates. The rows of \code{*RADI} hold no observed
+    value and are \code{NaN}.
+
+\item[\code{setObservations(L)}]
+    Set the observation vector; \code{solve()} and \code{evaluate()}
+    then use it. A row that is \code{NaN} in the vector returned by
+    \code{getObservations()} must stay \code{NaN}, all other rows must
+    be finite; otherwise \code{RuntimeError} is raised and nothing
+    changes. A new \code{evaluate()} is required before the getters
+    return valid results.
 \end{description}
 
 \subsubsection*{Sparse Matrices}
@@ -381,10 +397,11 @@ All require a preceding \code{evaluate()}.
 \subsubsection*{Covariances}
 
 Covariances of the last successful \code{solve()}, in the units of the
-parameter vector (squared). They raise \code{RuntimeError} before a
-successful \code{solve()} and after \code{setParameters()}. Covariances
-that the sparse solver does not store are computed on demand from the
-kept factorization of the normal matrix.
+parameter vector (squared). Before a successful \code{solve()}, and
+after \code{setParameters()} or \code{setObservations()}, they raise
+\code{RuntimeError}. Covariances that the sparse solver does not store
+are computed on demand from the kept factorization of the normal
+matrix.
 
 \begin{description}[style=nextline, leftmargin=1.5em]
 \item[\code{getCovarianceBlock(unknowns) -> numpy.ndarray}]

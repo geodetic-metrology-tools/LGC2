@@ -591,7 +591,7 @@ public:
 	//@}
 	virtual void setObsVector(const Eigen::VectorXd &obsVect) override
 	{
-		TPositionVector obsVector(obsVect(0), obsVect(1), obsVect(2), TCoordSysFactory::ECoordSys::k3DCartesian);
+		obsValue = TPositionVector(obsVect(0), obsVect(1), obsVect(2), TCoordSysFactory::ECoordSys::k3DCartesian);
 	}
 	virtual Eigen::VectorXd getObsVector() const override
 	{

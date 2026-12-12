@@ -50,6 +50,12 @@ extern "C"
 	PYLGC_API int lgcEvaluatorGetMisclosure(LGCEvaluator ev, double **outData, int *outLen);
 	PYLGC_API int lgcEvaluatorGetConstraintMisclosure(LGCEvaluator ev, double **outData, int *outLen);
 
+	/* Observation vector L of the misclosure W = F(x) - L (radians, metres). A point with sigma contributes its observed
+	   coordinates (rotated by its angles), equal to the provisional ones for the input as read. The rows of RADI hold no observed value: they are NaN and
+	   must stay NaN when setting. Setting requires a new evaluation and invalidates the covariances. */
+	PYLGC_API int lgcEvaluatorGetObservations(LGCEvaluator ev, double **outData, int *outLen);
+	PYLGC_API int lgcEvaluatorSetObservations(LGCEvaluator ev, const double *data, int len);
+
 	/* Sparse matrices as COO triplets (rows, cols, vals arrays of length nnz) */
 	PYLGC_API int lgcEvaluatorGetFirstDesignMatrix(LGCEvaluator ev, int **outRows, int **outCols, double **outVals, int *outNnz, int *outNrows, int *outNcols);
 	PYLGC_API int lgcEvaluatorGetSecondDesignMatrix(LGCEvaluator ev, int **outRows, int **outCols, double **outVals, int *outNnz, int *outNrows, int *outNcols);
