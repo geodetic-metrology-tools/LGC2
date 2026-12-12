@@ -12,6 +12,7 @@
 #include <UEOIndices.h>
 // LGC
 #include <map>
+#include <memory>
 
 #include <Global.h>
 #include <LGCAdjustableObjectCollection.h>
@@ -129,6 +130,7 @@ struct TMeasurementsGlobal
 
 // forward declaration
 class TLGCPointConstraintGroup;
+class TCovarianceProvider;
 
 #if USE_SERIALIZER
 class TLGCData : public Serializable
@@ -300,6 +302,15 @@ public:
 	const TSparseMatrix *getCovMatByConst() const noexcept;
 	void setCovMat(TSparseMatrix &mat) { *fCovMat = mat; }
 
+	/// Computes covariances that the stored covariance matrix does not hold (sparse solver), nullptr if the factorization was not kept
+	const std::shared_ptr<TCovarianceProvider> &getCovarianceProvider() const noexcept { return fCovarProvider; }
+	void setCovarianceProvider(std::shared_ptr<TCovarianceProvider> provider) { fCovarProvider = std::move(provider); }
+
+	/// Covariance propagation J * Qxx * J^T, J has one column per unknown.
+	/// Takes Qxx from the stored covariance matrix when it holds every pair of unknowns J depends on,
+	/// otherwise from the covariance provider.
+	TDenseMatrix propagateCovariance(const TSparseMatrix &J) const;
+
 	/// Creates a deep copy of the data and returns a shared pointer to it
 	std::shared_ptr<TLGCData> clone() const;
 
@@ -395,6 +406,7 @@ private:
 	TMeasurementsGlobal fMeasInfo;
 
 	TSparseMatrix *fCovMat;
+	std::shared_ptr<TCovarianceProvider> fCovarProvider; ///< see getCovarianceProvider()
 
 	/// Comments lines, with their line number as Key
 	std::map<int, std::string> comments;

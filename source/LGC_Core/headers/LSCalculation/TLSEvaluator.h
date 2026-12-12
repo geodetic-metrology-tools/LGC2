@@ -12,6 +12,8 @@
 #include <TALSComputer.h>
 // LGC
 #include <memory>
+#include <string>
+#include <vector>
 
 #include <Eigen/Dense>
 
@@ -53,6 +55,17 @@ public:
 
 	// this will attempt a normal LGC solve operation
 	bool tryLGCSolve(TVector &solution);
+
+	// covariances of the last successful tryLGCSolve, unknowns in the order of getEstParams();
+	// they throw std::logic_error before a successful solve and after setParameters
+	// Qxx(unknowns, unknowns)
+	TDenseMatrix getCovarianceBlock(const std::vector<int> &unknowns) const;
+	// J * Qxx * J^T, J with one column per unknown
+	TDenseMatrix propagateCovariance(const TSparseMatrix &J) const;
+	// 3 x 3 covariance of the coordinates of a point expressed in frame
+	TDenseMatrix getPointCovariance(const std::string &point, const std::string &frame) const;
+	// 3 x 3 covariance of the coordinate difference point2 - point1 expressed in frame
+	TDenseMatrix getRelativeCovariance(const std::string &point1, const std::string &point2, const std::string &frame) const;
 	// triggers evaluation at the current set parameter
 	bool evaluate();
 	// functions evaluations at current parameter (whch can be controlled by get/set)
@@ -81,6 +94,9 @@ private:
 	bool isUptoDate{false};
 	// helper method
 	void checkIsUptoDate() const;
+	// true from a successful tryLGCSolve until the parameters are set
+	bool fCovarianceValid{false};
+	void checkCovarianceValid() const;
 
 	// a pointer to the data for manipulating parameters
 	std::shared_ptr<TLGCData> fData;

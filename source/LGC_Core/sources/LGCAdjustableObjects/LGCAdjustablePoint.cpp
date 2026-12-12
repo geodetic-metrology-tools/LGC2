@@ -346,7 +346,7 @@ Eigen::Matrix3d LGCAdjustablePoint::transformCovar(const LGCAdjustablePoint &pv,
 		const TSparseMatrix &jac = completeTrafo.getPointDerivative(fData, pv);
 
 		// compute the covariance matrix in the destination Frame
-		return (jac * covar) * jac.transpose();
+		return fData->propagateCovariance(jac);
 	}
 }
 

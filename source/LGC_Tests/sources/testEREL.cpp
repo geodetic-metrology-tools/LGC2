@@ -7,6 +7,8 @@
 #include <tut/tut.hpp>
 #pragma warning(pop)
 
+#include <filesystem>
+
 #include <Behavior.h>
 #include <TLGCData.h>
 #include <TReader.h>
@@ -147,6 +149,32 @@ void object::test<3>()
 
 	// compare the covars
 	ensure_equals("Covariance needs to be equivalent", (F1.getCovar() - relativeFrame.getCovar()).norm(), 0, tol);
+}
+
+template<>
+template<>
+void object::test<4>()
+{
+	set_test_name("EREL along a levelling chain uses the covariance between distant points");
+	projTest->getFileLogger().setOutputfileLocation((std::filesystem::temp_directory_path() / "EREL_chain.txt").string());
+	projTest->getFileLogger().writeReportHeader("LGC output file");
+
+	std::stringstream infiler(Erel::EREL_levelling_chain);
+	ensure("Reading file successful", reader.read(infiler));
+
+	TLGCCalculation calcul(projTest);
+	std::shared_ptr<TSimulationOutputFileWriter> fileWriter(nullptr);
+	Behavior succesCalc = calcul.computeResults(fileWriter);
+	ensure_equals("Calculation successful", succesCalc.code(), Behavior::BehaviorCode::ERR_noError);
+	const TLSCalcRelativeErrorPoint relError = calcul.getData().getRelError().points.front();
+
+	// h_i is the sum of the first i height differences (1 mm each): Var(h1) = 1, Var(h10) = 10, Cov(h1, h10) = 1 mm^2,
+	// so Var(h10 - h1) = 10 + 1 - 2 = 9 mm^2 (11 mm^2 without the covariance)
+	ensure_equals("height difference sigma", relError.getSigmaZ().getMMetresValue(), 3.0, 1e-9);
+	// vertical angle over the horizontal distance of 90 m: 3 mm / 90 m = 1/30000 rad
+	ensure_equals("vertical angle sigma", relError.getSigmaV().getSignedCCValue(), 4e6 / (2.0 * M_PI) / 30000.0, 1e-6);
+	// the points move only in height: no longitudinal error
+	ensure_equals("longitudinal sigma", relError.getSigmaL().getMMetresValue(), 0.0, 1e-9);
 }
 
 }; // namespace tut

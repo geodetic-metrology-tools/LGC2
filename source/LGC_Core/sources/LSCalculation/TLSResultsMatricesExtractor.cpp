@@ -834,6 +834,7 @@ bool TLSResultsMatricesExtractor::lastIteration() const
 void TLSResultsMatricesExtractor::extractFullCovar(const TLSResultsMatrices &rm)
 {
 	fDataSet->setCovMat(*rm.getUnkCovarMtrx());
+	fDataSet->setCovarianceProvider(rm.getCovarianceProvider());
 }
 
 void TLSResultsMatricesExtractor::extractPointVarCovar(const TLSResultsMatrices &rm)

@@ -378,6 +378,32 @@ All require a preceding \code{evaluate()}.
     before the matrix/vector getters are valid.
 \end{description}
 
+\subsubsection*{Covariances}
+
+Covariances of the last successful \code{solve()}, in the units of the
+parameter vector (squared). They raise \code{RuntimeError} before a
+successful \code{solve()} and after \code{setParameters()}. Covariances
+that the sparse solver does not store are computed on demand from the
+kept factorization of the normal matrix.
+
+\begin{description}[style=nextline, leftmargin=1.5em]
+\item[\code{getCovarianceBlock(unknowns) -> numpy.ndarray}]
+    $Q_{xx}$ restricted to the given parameter indices ($k \times k$).
+
+\item[\code{propagateCovariance(J) -> numpy.ndarray}]
+    $J\,Q_{xx}\,J^T$ for $J \in \mathbb{R}^{m \times n_x}$, given as a
+    dense array, a \code{scipy.sparse} matrix or a
+    \code{(rows, cols, vals, nrows, ncols)} tuple.
+
+\item[\code{getPointCovariance(point, frame="ROOT") -> numpy.ndarray}]
+    $3 \times 3$ covariance of the point coordinates expressed in
+    \code{frame}.
+
+\item[\code{getRelativeCovariance(point1, point2, frame="ROOT") -> numpy.ndarray}]
+    $3 \times 3$ covariance of the coordinate difference
+    \code{point2} $-$ \code{point1} expressed in \code{frame}.
+\end{description}
+
 \subsubsection*{Observation Mapping}
 
 \begin{description}[style=nextline, leftmargin=1.5em]

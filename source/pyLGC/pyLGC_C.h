@@ -59,6 +59,17 @@ extern "C"
 	/* Solve — returns 0 on success (-1 on error); outOk is 1 if solve converged. */
 	PYLGC_API int lgcEvaluatorSolve(LGCEvaluator ev, int *outOk, double **outSolution, int *outLen);
 
+	/* Covariances of the last successful solve, unknowns in the order of the parameter vector. Dense matrices are returned
+	   row-major (outRows x outCols). They fail before a successful solve and after lgcEvaluatorSetParameters. */
+	PYLGC_API int lgcEvaluatorGetCovarianceBlock(LGCEvaluator ev, const int *unknowns, int len, double **outData, int *outRows, int *outCols);
+	/* J * Qxx * J^T, J given as COO triplets (nrows x ncols, ncols = number of unknowns) */
+	PYLGC_API int
+		lgcEvaluatorPropagateCovariance(LGCEvaluator ev, const int *rows, const int *cols, const double *vals, int nnz, int nrows, int ncols, double **outData, int *outRows, int *outCols);
+	/* 3 x 3 covariance of the point coordinates expressed in frame */
+	PYLGC_API int lgcEvaluatorGetPointCovariance(LGCEvaluator ev, const char *point, const char *frame, double **outData, int *outRows, int *outCols);
+	/* 3 x 3 covariance of the coordinate difference point2 - point1 expressed in frame */
+	PYLGC_API int lgcEvaluatorGetRelativeCovariance(LGCEvaluator ev, const char *point1, const char *point2, const char *frame, double **outData, int *outRows, int *outCols);
+
 	/* Obs-index-to-line-number mapping (parallel key/value arrays) */
 	PYLGC_API int lgcEvaluatorGetObsIndexToLineNumber(LGCEvaluator ev, int **outKeys, int **outValues, int *outLen);
 

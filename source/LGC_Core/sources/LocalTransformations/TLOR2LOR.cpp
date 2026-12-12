@@ -546,13 +546,8 @@ TSparseMatrix TLOR2LOR::getComposedParameterDerivatives(const TLGCData *projData
 
 TDenseMatrix TLOR2LOR::getComposedParameterCovariance(const TLGCData *projData) const
 {
-	TSparseMatrix frameDerivatives = getComposedParameterDerivatives(projData);
-	TDenseMatrix frameDerivativesDense = frameDerivatives.toDense();
-	TSparseMatrix parameterCovars = *projData->getCovMatByConst();
-	TDenseMatrix result(7, 7);
-	// using covariance propagation law
-	result = frameDerivativesDense * parameterCovars.toDense() * frameDerivativesDense.transpose();
-	return result;
+	// covariance propagation law
+	return projData->propagateCovariance(getComposedParameterDerivatives(projData));
 }
 
 TransformParameters TLOR2LOR::computeComposedTransformationParameters() const

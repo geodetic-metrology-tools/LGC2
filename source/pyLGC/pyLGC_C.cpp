@@ -9,6 +9,7 @@
 #include <fstream>
 #include <memory>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -33,6 +34,15 @@ static void eigenVecToArray(const Eigen::VectorXd &vec, double **out, int *len)
 	*len = static_cast<int>(vec.size());
 	*out = new double[*len];
 	std::copy(vec.data(), vec.data() + *len, *out);
+}
+
+static int denseToArray(const Eigen::MatrixXd &mat, double **out, int *outRows, int *outCols)
+{
+	*outRows = static_cast<int>(mat.rows());
+	*outCols = static_cast<int>(mat.cols());
+	*out = new double[mat.size()];
+	Eigen::Map<Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>>(*out, mat.rows(), mat.cols()) = mat;
+	return 0;
 }
 
 static int extractSparse(const TSparseMatrix &mat, int **outRows, int **outCols, double **outVals, int *outNnz, int *outNrows, int *outNcols)
@@ -256,6 +266,56 @@ extern "C"
 			*outOk = ok ? 1 : 0;
 			eigenVecToArray(solution, outSolution, outLen);
 			return 0;
+		}
+		CATCH_ERR
+	}
+
+	// --- Covariances -----------------------------------------------------------
+
+	int lgcEvaluatorGetCovarianceBlock(LGCEvaluator ev, const int *unknowns, int len, double **outData, int *outRows, int *outCols)
+	{
+		try
+		{
+			const std::vector<int> indices(unknowns, unknowns + len);
+			return denseToArray(EV(ev).getCovarianceBlock(indices), outData, outRows, outCols);
+		}
+		CATCH_ERR
+	}
+
+	int lgcEvaluatorPropagateCovariance(LGCEvaluator ev, const int *rows, const int *cols, const double *vals, int nnz, int nrows, int ncols, double **outData, int *outRows, int *outCols)
+	{
+		try
+		{
+			std::vector<Eigen::Triplet<double>> triplets;
+			triplets.reserve(nnz);
+			for (int k = 0; k < nnz; ++k)
+			{
+				if (rows[k] < 0 || rows[k] >= nrows || cols[k] < 0 || cols[k] >= ncols)
+					throw std::out_of_range("Entry (" + std::to_string(rows[k]) + ", " + std::to_string(cols[k]) + ") outside the " + std::to_string(nrows) + " x "
+						+ std::to_string(ncols) + " matrix");
+				triplets.emplace_back(rows[k], cols[k], vals[k]);
+			}
+			TSparseMatrix J(nrows, ncols);
+			J.setFromTriplets(triplets.begin(), triplets.end());
+			return denseToArray(EV(ev).propagateCovariance(J), outData, outRows, outCols);
+		}
+		CATCH_ERR
+	}
+
+	int lgcEvaluatorGetPointCovariance(LGCEvaluator ev, const char *point, const char *frame, double **outData, int *outRows, int *outCols)
+	{
+		try
+		{
+			return denseToArray(EV(ev).getPointCovariance(point, frame), outData, outRows, outCols);
+		}
+		CATCH_ERR
+	}
+
+	int lgcEvaluatorGetRelativeCovariance(LGCEvaluator ev, const char *point1, const char *point2, const char *frame, double **outData, int *outRows, int *outCols)
+	{
+		try
+		{
+			return denseToArray(EV(ev).getRelativeCovariance(point1, point2, frame), outData, outRows, outCols);
 		}
 		CATCH_ERR
 	}

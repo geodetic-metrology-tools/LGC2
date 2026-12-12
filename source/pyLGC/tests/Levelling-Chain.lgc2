@@ -1,0 +1,34 @@
+*TITR
+Levelling chain: P0 fixed, P1 to P10 height only, one DVER of 1 mm between neighbours
+*OLOC
+*APRI
+*EREL
+P1 P10
+*INSTR
+*CALA
+P0 0 0 0
+*VZ
+P1 10 0 0
+P2 20 0 0
+P3 30 0 0
+P4 40 0 0
+P5 50 0 0
+P6 60 0 0
+P7 70 0 0
+P8 80 0 0
+P9 90 0 0
+P10 100 0 0
+*FRAME RX100 0 0 0 100 0 0 1
+*ENDFRAME
+*DVER 1
+P0 P1 0
+P1 P2 0
+P2 P3 0
+P3 P4 0
+P4 P5 0
+P5 P6 0
+P6 P7 0
+P7 P8 0
+P8 P9 0
+P9 P10 0
+*END

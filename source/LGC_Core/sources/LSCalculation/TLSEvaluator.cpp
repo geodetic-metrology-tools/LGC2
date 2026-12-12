@@ -2,8 +2,13 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <stdexcept>
+#include <string>
+#include <vector>
+
 #include <Eigen/Dense>
 
+#include <LGCAdjustablePoint.h>
 #include <Logger.hpp>
 #include <TLSAlgorithm.h>
 #include <TLSEvaluator.h>
@@ -11,6 +16,7 @@
 
 #include "TAdjustableHelmertTransformation.h"
 #include "TDataAnalyzer.h"
+#include "TLSCalcRelativeError.h"
 #include "TLSConsistencyCheck.h"
 #include "TLSInputMatricesFiller.h"
 #include "TLSUniversalMtdComputer.h"
@@ -94,6 +100,12 @@ void TLSEvaluator::checkIsUptoDate() const
 {
 	if (!isUptoDate)
 		throw std::logic_error("Must call evaluate() before using getters");
+}
+
+void TLSEvaluator::checkCovarianceValid() const
+{
+	if (!fCovarianceValid)
+		throw std::logic_error("Covariances are available after a successful solve, until the parameters are set");
 }
 
 Eigen::VectorXd TLSEvaluator::getEstParams() const
@@ -186,13 +198,50 @@ bool TLSEvaluator::tryLGCSolve(TVector &solution)
 		success = true;
 		solution = getEstParams();
 	}
+	fCovarianceValid = success;
 
 	return success;
+}
+
+TDenseMatrix TLSEvaluator::getCovarianceBlock(const std::vector<int> &unknowns) const
+{
+	checkCovarianceValid();
+	const int nbUnk = fData->fUEOIndices.UIndex;
+	TSparseMatrix J(static_cast<int>(unknowns.size()), nbUnk);
+	for (int r = 0; r < static_cast<int>(unknowns.size()); ++r)
+	{
+		if (unknowns[r] < 0 || unknowns[r] >= nbUnk)
+			throw std::out_of_range("Unknown index " + std::to_string(unknowns[r]) + " outside [0, " + std::to_string(nbUnk) + ")");
+		J.insert(r, unknowns[r]) = 1.0;
+	}
+	J.makeCompressed();
+	return fData->propagateCovariance(J);
+}
+
+TDenseMatrix TLSEvaluator::propagateCovariance(const TSparseMatrix &J) const
+{
+	checkCovarianceValid();
+	return fData->propagateCovariance(J);
+}
+
+TDenseMatrix TLSEvaluator::getPointCovariance(const std::string &point, const std::string &frame) const
+{
+	checkCovarianceValid();
+	const LGCAdjustablePoint &pt = fData->getPoints().getObject(point);
+	return LGCAdjustablePoint::transformCovar(pt, fData.get(), fData->locateNode(frame));
+}
+
+TDenseMatrix TLSEvaluator::getRelativeCovariance(const std::string &point1, const std::string &point2, const std::string &frame) const
+{
+	checkCovarianceValid();
+	TVector diff;
+	return fData->propagateCovariance(TLSCalcRelativeErrorPoint::differenceDerivative(fData.get(), point1, point2, frame, diff));
 }
 
 void TLSEvaluator::setParameters(const Eigen::VectorXd &para)
 {
 	isUptoDate = false;
+	fCovarianceValid = false;
 	Eigen::VectorXd globalPar;
 	// check if dimension is correct
 	if (para.size() != (fData->fUEOIndices.UIndex))

@@ -9,6 +9,7 @@ import pyLGC
 
 LGC_FILE = "Title-Example.lgc2"
 BROKEN_FILE = "Title-Example_broken.lgc2"
+CHAIN_FILE = "Levelling-Chain.lgc2"
 
 
 @pytest.fixture
@@ -410,3 +411,73 @@ def test_getEstVector_fixed_frame(ev):
     est_before = root.getEstVector()
     ev.setParameters(ev.getEstimatedParameters() + 99.0)
     assert norm(root.getEstVector() - est_before, np.inf) < 1e-10
+
+
+# --- Covariances ---
+# Levelling chain: P0 fixed, heights of P1..P10 unknown, one height difference of sigma 1 mm between
+# neighbours. h_i is the sum of the first i differences, so Var(h_i) = i mm^2 and Cov(h_i, h_j) = min(i, j) mm^2.
+# Covariances are in m^2.
+
+
+@pytest.fixture
+def chain():
+    ev = pyLGC.Evaluator(CHAIN_FILE)
+    ok, _ = ev.solve()
+    assert ok
+    return ev
+
+
+def test_covariance_block(chain):
+    i1 = chain.getPoint("P1").getFirstUidx()
+    i10 = chain.getPoint("P10").getFirstUidx()
+    Q = chain.getCovarianceBlock([i1, i10])
+    assert norm(Q - 1e-6 * np.array([[1.0, 1.0], [1.0, 10.0]]), np.inf) < 1e-15
+
+
+def test_propagate_covariance(chain):
+    # Var(h10 - h1) = 10 + 1 - 2 * 1 = 9 mm^2, with J as dense array and as COO tuple
+    n = chain.getProblemDimensions().UIndex
+    i1 = chain.getPoint("P1").getFirstUidx()
+    i10 = chain.getPoint("P10").getFirstUidx()
+    J = np.zeros((1, n))
+    J[0, i1] = -1.0
+    J[0, i10] = 1.0
+    assert abs(chain.propagateCovariance(J)[0, 0] - 9e-6) < 1e-15
+    coo = (np.array([0, 0]), np.array([i1, i10]), np.array([-1.0, 1.0]), 1, n)
+    assert abs(chain.propagateCovariance(coo)[0, 0] - 9e-6) < 1e-15
+
+
+def test_relative_covariance(chain):
+    C = chain.getRelativeCovariance("P1", "P10")
+    assert norm(C - np.diag([0.0, 0.0, 9e-6]), np.inf) < 1e-15
+    # frame RX100 is turned by 100 gon about X: the height difference becomes its Y axis
+    C = chain.getRelativeCovariance("P1", "P10", "RX100")
+    assert norm(C - np.diag([0.0, 9e-6, 0.0]), np.inf) < 1e-15
+
+
+def test_point_covariance(chain):
+    C = chain.getPointCovariance("P10")
+    assert norm(C - np.diag([0.0, 0.0, 10e-6]), np.inf) < 1e-15
+    C = chain.getPointCovariance("P10", "RX100")
+    assert norm(C - np.diag([0.0, 10e-6, 0.0]), np.inf) < 1e-15
+
+
+def test_covariance_needs_solve():
+    ev = pyLGC.Evaluator(CHAIN_FILE)
+    with pytest.raises(RuntimeError, match="solve"):
+        ev.getRelativeCovariance("P1", "P10")
+    ev.solve()
+    ev.getRelativeCovariance("P1", "P10")
+    ev.setParameters(ev.getEstimatedParameters())
+    with pytest.raises(RuntimeError, match="solve"):
+        ev.getCovarianceBlock([0])
+
+
+def test_covariance_invalid_requests(chain):
+    n = chain.getProblemDimensions().UIndex
+    with pytest.raises(RuntimeError, match="outside"):
+        chain.getCovarianceBlock([n])
+    with pytest.raises(RuntimeError):
+        chain.propagateCovariance(np.ones((1, n + 1)))
+    with pytest.raises(RuntimeError, match="not found"):
+        chain.getRelativeCovariance("P1", "P10", "NOFRAME")

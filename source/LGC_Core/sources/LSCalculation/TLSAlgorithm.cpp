@@ -9,6 +9,7 @@
 #include <TLSEvaluator.h>
 #include <TLSTrustRegionLM.h>
 
+#include "TCovarianceProvider.h"
 #include "TLSInputMatricesFiller.h"
 #include "TLSUniversalMtdComputer.h"
 
@@ -29,6 +30,9 @@ Behavior TLSAlgorithm::run(TLGCData &data, int fMaxIterations)
 	computer.reset(new TLSUniversalMtdComputer());
 	// the residual covariance matrix is only needed for the reliability statistics
 	computer->setComputeResCovariance(data.getConfig().faut.isActive());
+	// the sparse solver stores Qxx only on the pattern of the factorization: keep the factorization for the covariances
+	// outside it (relative errors, covariances transformed along frame chains)
+	computer->setKeepFactorization(true);
 
 	Behavior computationIsOK;
 	bool useLM = data.getConfig().useRegularization.isActive();
@@ -205,6 +209,8 @@ bool TLSAlgorithm::computeVarCovarAndReliability(TLGCData *data, TLSInputMatrice
 	{
 		TSparseMatrix *UnkCovar = resultMatrices->getUnkCovarMtrx();
 		(*UnkCovar) *= resultMatrices->getSigmaZero2();
+		if (resultMatrices->getCovarianceProvider())
+			resultMatrices->getCovarianceProvider()->setVarianceFactor(resultMatrices->getSigmaZero2());
 	}
 
 	if (!fExtractor->extractVarCovarParams(*resultMatrices))

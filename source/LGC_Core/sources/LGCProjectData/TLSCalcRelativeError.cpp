@@ -117,15 +117,15 @@ void TLSCalcRelativeErrorPoint::setSigmaZ(TLength sz)
 	return;
 }
 
-void TLSCalcRelativeErrorPoint::computeErel(TLGCData *projData)
+TSparseMatrix TLSCalcRelativeErrorPoint::differenceDerivative(const TLGCData *projData, const std::string &pt1, const std::string &pt2, const std::string &destFrame, TVector &diff)
 {
-	TDataTreeIterator destFrameIt = projData->locateNode(fDestinationFrame);
-	const LGCAdjustablePoint &point1 = projData->getPoints().getObject(fPoint1);
-	const LGCAdjustablePoint &point2 = projData->getPoints().getObject(fPoint2);
+	TDataTreeIterator destFrameIt = projData->locateNode(destFrame);
+	const LGCAdjustablePoint &point1 = projData->getPoints().getObject(pt1);
+	const LGCAdjustablePoint &point2 = projData->getPoints().getObject(pt2);
 
 	if ((!point1.isInitialized()) || (!point2.isInitialized()))
 	{
-		throw std::logic_error("Both points " + fPoint1 + " and " + fPoint2 + " need to be initialized to compute their relative error.");
+		throw std::logic_error("Both points " + pt1 + " and " + pt2 + " need to be initialized to compute their relative error.");
 	}
 
 	// transform both points to destFrame coordinate system
@@ -135,9 +135,17 @@ void TLSCalcRelativeErrorPoint::computeErel(TLGCData *projData)
 	TPositionVector p2InDestFrame = point2.getEstimatedValue();
 	p1ToDestFrame.transform(p1InDestFrame);
 	p2ToDestFrame.transform(p2InDestFrame);
-	// fill the relative error function evaluations and jacobians
 	TFreeVector dFree = p2InDestFrame - p1InDestFrame;
-	TVector diff = dFree.toRealVector();
+	diff = dFree.toRealVector();
+	// the Jacobian of d with respect to p1, p2 is -I, I where I is the 3x3 identity matrix
+	return -p1ToDestFrame.getPointDerivative(projData, point1) + p2ToDestFrame.getPointDerivative(projData, point2);
+}
+
+void TLSCalcRelativeErrorPoint::computeErel(TLGCData *projData)
+{
+	TVector diff;
+	const TSparseMatrix D = differenceDerivative(projData, fPoint1, fPoint2, fDestinationFrame, diff);
+	// fill the relative error function evaluations and jacobians
 	std::vector<functionEval> evaluations;
 	try
 	{
@@ -157,11 +165,9 @@ void TLSCalcRelativeErrorPoint::computeErel(TLGCData *projData)
 		idx++;
 	}
 	A.setZero();
-	// this equation considers that the Jacobian of d with respect to p1,p2 is -I,I where I is the 3x3 identity matrix
-	A = (ErrJac * (-p1ToDestFrame.getPointDerivative(projData, point1) + p2ToDestFrame.getPointDerivative(projData, point2))).sparseView();
-	// in the previous version the covariance matrix was normalized with (1/pow2(projData->getS0APosteriori())) but this correction factor is already applied just before the covariance matrix is stored.
-	TSparseMatrix covMat = *projData->getCovMatByConst();
-	TDenseMatrix result = A * covMat * A.transpose();
+	A = TSparseMatrix(ErrJac.sparseView()) * D;
+	// the covariance matrix is already scaled with the a posteriori variance factor where it applies
+	TDenseMatrix result = projData->propagateCovariance(A);
 	TVector sigmaSquares = result.diagonal();
 	setSigma(sigmaSquares.cwiseSqrt());
 

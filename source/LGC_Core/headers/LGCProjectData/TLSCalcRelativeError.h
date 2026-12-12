@@ -153,6 +153,10 @@ public:
 	void computeErel(TLGCData *projData);
 	//@}
 
+	/*! Derivative (3 x number of unknowns) of the coordinate difference pt2 - pt1 expressed in destFrame with respect to all unknowns.
+	\param diff receives pt2 - pt1 in destFrame */
+	static TSparseMatrix differenceDerivative(const TLGCData *projData, const std::string &pt1, const std::string &pt2, const std::string &destFrame, TVector &diff);
+
 private:
 	std::string fPoint1; /*!< name of the 1st point */
 	std::string fPoint2; /*!< name of the 2nd point */

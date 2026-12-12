@@ -78,6 +78,20 @@ _ev_get_P = _sig(
 )
 _ev_solve = _sig("lgcEvaluatorSolve", _int, [_vp, _ip, _dpp, _ip])
 _ev_obs_map = _sig("lgcEvaluatorGetObsIndexToLineNumber", _int, [_vp, _ipp, _ipp, _ip])
+_ev_cov_block = _sig(
+    "lgcEvaluatorGetCovarianceBlock", _int, [_vp, _ip, _int, _dpp, _ip, _ip]
+)
+_ev_cov_propagate = _sig(
+    "lgcEvaluatorPropagateCovariance",
+    _int,
+    [_vp, _ip, _ip, _dp, _int, _int, _int, _dpp, _ip, _ip],
+)
+_ev_cov_point = _sig(
+    "lgcEvaluatorGetPointCovariance", _int, [_vp, _cp, _cp, _dpp, _ip, _ip]
+)
+_ev_cov_relative = _sig(
+    "lgcEvaluatorGetRelativeCovariance", _int, [_vp, _cp, _cp, _cp, _dpp, _ip, _ip]
+)
 
 _ev_get_point = _sig("lgcEvaluatorGetPoint", _vp, [_vp, _cp])
 _ev_get_frame = _sig("lgcEvaluatorGetFrame", _vp, [_vp, _cp])
@@ -138,6 +152,22 @@ def _ints(func, *args):
     finally:
         _free_int(data)
     return out
+
+
+def _dense(func, *args):
+    data = _dp()
+    nrows = _int()
+    ncols = _int()
+    _check(func(*args, ctypes.byref(data), ctypes.byref(nrows), ctypes.byref(ncols)))
+    try:
+        out = np.ctypeslib.as_array(data, shape=(nrows.value * ncols.value,)).copy()
+    finally:
+        _free_double(data)
+    return out.reshape(nrows.value, ncols.value)
+
+
+def _int_array(values):
+    return np.ascontiguousarray(values, dtype=np.intc).ravel()
 
 
 def _sparse(func, *args):
@@ -267,6 +297,50 @@ class Evaluator:
         finally:
             _free_double(sol)
         return (bool(ok.value), solution)
+
+    def getCovarianceBlock(self, unknowns):
+        idx = _int_array(unknowns)
+        return _dense(_ev_cov_block, self._h, idx.ctypes.data_as(_ip), len(idx))
+
+    def propagateCovariance(self, J):
+        if hasattr(J, "tocoo"):
+            coo = J.tocoo()
+            rows, cols, vals = coo.row, coo.col, coo.data
+            nrows, ncols = coo.shape
+        elif isinstance(J, tuple):
+            rows, cols, vals, nrows, ncols = J
+        else:
+            dense = np.atleast_2d(np.asarray(J, dtype=np.float64))
+            rows, cols = np.nonzero(dense)
+            vals = dense[rows, cols]
+            nrows, ncols = dense.shape
+        rows = _int_array(rows)
+        cols = _int_array(cols)
+        vals = np.ascontiguousarray(vals, dtype=np.float64).ravel()
+        return _dense(
+            _ev_cov_propagate,
+            self._h,
+            rows.ctypes.data_as(_ip),
+            cols.ctypes.data_as(_ip),
+            vals.ctypes.data_as(_dp),
+            len(vals),
+            int(nrows),
+            int(ncols),
+        )
+
+    def getPointCovariance(self, point, frame="ROOT"):
+        return _dense(
+            _ev_cov_point, self._h, point.encode("utf-8"), frame.encode("utf-8")
+        )
+
+    def getRelativeCovariance(self, point1, point2, frame="ROOT"):
+        return _dense(
+            _ev_cov_relative,
+            self._h,
+            point1.encode("utf-8"),
+            point2.encode("utf-8"),
+            frame.encode("utf-8"),
+        )
 
     def getObsIndexToLineNumber(self):
         keys = _ip()

@@ -2,9 +2,43 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <algorithm>
 #include <map>
+#include <stdexcept>
+#include <string>
+#include <vector>
 
+#include <TCovarianceProvider.h>
 #include <TLGCData.h>
+
+namespace
+{
+/// True if the stored matrix Q has an entry (r, c) for every pair of unknowns that J depends on
+bool storedPatternCovers(const TSparseMatrix &Q, const TSparseMatrix &J)
+{
+	std::vector<int> unknowns;
+	for (int col = 0; col < J.outerSize(); ++col)
+		for (TSparseMatrix::InnerIterator it(J, col); it; ++it)
+			if (it.value() != 0.0)
+			{
+				unknowns.push_back(col);
+				break;
+			}
+
+	const auto *outer = Q.outerIndexPtr();
+	const auto *inner = Q.innerIndexPtr();
+	const auto *nonZeros = Q.innerNonZeroPtr();
+	for (int c : unknowns)
+	{
+		const auto *begin = inner + outer[c];
+		const auto *end = nonZeros ? begin + nonZeros[c] : inner + outer[c + 1];
+		for (int r : unknowns)
+			if (!std::binary_search(begin, end, r))
+				return false;
+	}
+	return true;
+}
+} // namespace
 
 TLGCData::TLGCData() : fileLogger(std::make_shared<TFileLogger>()), fUEOIndices({0, 0, 0, 0})
 {
@@ -330,6 +364,18 @@ const TSparseMatrix *TLGCData::getCovMatByConst() const noexcept
 	return fCovMat;
 }
 
+TDenseMatrix TLGCData::propagateCovariance(const TSparseMatrix &J) const
+{
+	if (J.cols() != fCovMat->cols() || fCovMat->rows() != fCovMat->cols())
+		throw std::logic_error("Covariance propagation: " + std::to_string(J.cols()) + " unknowns given, the covariance matrix is " + std::to_string(fCovMat->rows())
+			+ " x " + std::to_string(fCovMat->cols()) + ".");
+	if (fCovarProvider && !storedPatternCovers(*fCovMat, J))
+		return fCovarProvider->propagate(J);
+	// Q * J^T (both column-major) visits only the columns of Q where J has non-zeros
+	const TSparseMatrix Jt = J.transpose();
+	return TDenseMatrix(J * (*fCovMat * Jt));
+}
+
 void TLGCData::reInitForSIMU()
 {
 	for (auto &point : points)
@@ -394,6 +440,7 @@ std::shared_ptr<TLGCData> TLGCData::clone() const
 	// Copy statistics:
 	d->stat = stat;
 	d->fCovMat = fCovMat;
+	d->fCovarProvider = fCovarProvider;
 
 	// Copy relative errors:
 	d->fRelErrors = fRelErrors;
