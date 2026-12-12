@@ -351,6 +351,13 @@ loaded from an LGC input file.
     be finite; otherwise \code{RuntimeError} is raised and nothing
     changes. A new \code{evaluate()} is required before the getters
     return valid results.
+
+\item[\code{getCalcMeas() -> numpy.ndarray}]
+    Return the calculated measurements $f(x_k) = L + W \in
+    \mathbb{R}^{n_L}$ at the evaluated parameters, in radians and
+    metres, in the order of \code{getObservations()}; \code{NaN} where
+    \code{getObservations()} is \code{NaN}. Requires a preceding
+    \code{evaluate()}.
 \end{description}
 
 \subsubsection*{Sparse Matrices}

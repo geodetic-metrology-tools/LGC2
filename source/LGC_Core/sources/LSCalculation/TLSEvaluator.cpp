@@ -336,6 +336,13 @@ TDenseMatrix TLSEvaluator::getRelativeCovariance(const std::string &point1, cons
 	return fData->propagateCovariance(TLSCalcRelativeErrorPoint::differenceDerivative(fData.get(), point1, point2, frame, diff));
 }
 
+Eigen::VectorXd TLSEvaluator::getCalcMeas() const
+{
+	checkIsUptoDate();
+	// every row of the misclosure is calcMeas - obs
+	return getObservations() + iMat->getMisclosureVctr();
+}
+
 Eigen::VectorXd TLSEvaluator::getObservations() const
 {
 	const int nbObs = fData->fUEOIndices.OIndex;

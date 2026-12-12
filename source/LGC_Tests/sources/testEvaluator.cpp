@@ -155,6 +155,8 @@ void object::test<4>()
 		const Eigen::VectorXd W0 = ev.getMisclosure();
 		const Eigen::VectorXd L0 = ev.getObservations();
 		ensure_equals(msg("one value per observation row").c_str(), static_cast<int>(L0.size()), static_cast<int>(ev.getIndices().OIndex));
+		const Eigen::VectorXd F0 = ev.getCalcMeas();
+		ensure(msg("calcMeas is NaN exactly where L is NaN").c_str(), (F0.array().isNaN() == L0.array().isNaN()).all());
 		ensure(msg("the input holds observations").c_str(), L0.size() > 0);
 
 		// a different change in every row; the NaN rows have no observed value and stay NaN
@@ -174,6 +176,8 @@ void object::test<4>()
 		ev.setObservations(L0 + e);
 		ensure(msg("evaluate after setObservations").c_str(), ev.evaluate());
 		ensure(msg("the misclosure changes by -e").c_str(), (ev.getMisclosure() - W0 + e).cwiseAbs().maxCoeff() < 1e-10);
+		const Eigen::VectorXd dF = (ev.getCalcMeas() - F0).unaryExpr([](double v) { return std::isnan(v) ? 0.0 : v; });
+		ensure(msg("calcMeas does not depend on the observations").c_str(), dF.cwiseAbs().maxCoeff() < 1e-10);
 
 		ev.setObservations(L0);
 		ev.evaluate();
@@ -240,6 +244,46 @@ void object::test<5>()
 		ensure("NaN for an observation is refused.", refused(ev, obs));
 	}
 	ensure("The refused vectors change nothing.", ev.evaluate() && (ev.getMisclosure() - W0).cwiseAbs().maxCoeff() == 0.0);
+}
+
+template<>
+template<>
+void object::test<6>()
+{
+	set_test_name("Calculated measurements: DVER and OBSXYZ at the provisional and at shifted parameters");
+	// A fixed at the origin, B unknown at (10, 0, 1); DVER A B = Z(B) - Z(A), OBSXYZ B = the coordinates of B
+	std::stringstream infiler(R"(*TITR
+calcMeas
+*OLOC
+*INSTR
+*CALA
+A 0 0 0
+*POIN
+B 10 0 1
+*DVER
+A B 0.5
+*OBSXYZ
+B 10.1 0.2 0.9 1 1 1
+*END
+)");
+	TLSEvaluator ev(infiler);
+	const auto &measurements = ev.getData().getTree().begin()->get()->measurements;
+	const int dverRow = measurements.fDVER.front().getFirstObservationIndex();
+	const int xyzRow = measurements.fOBSXYZ.front().getFirstObservationIndex();
+	const Eigen::VectorXd x = ev.getEstParams();
+	ensure("The unknowns are X, Y and Z of B.", x.size() == 3 && (x - Eigen::Vector3d(10.0, 0.0, 1.0)).cwiseAbs().maxCoeff() == 0.0);
+
+	ensure("evaluate", ev.evaluate());
+	Eigen::VectorXd F = ev.getCalcMeas();
+	ensure_equals("DVER at the provisional values", F(dverRow), 1.0, 1e-12);
+	ensure("OBSXYZ at the provisional values", (F.segment<3>(xyzRow) - Eigen::Vector3d(10.0, 0.0, 1.0)).cwiseAbs().maxCoeff() < 1e-12);
+	ensure("calcMeas = L + W", (F - ev.getObservations() - ev.getMisclosure()).cwiseAbs().maxCoeff() == 0.0);
+
+	ev.setParameters(x + Eigen::Vector3d(0.1, 0.2, 0.3));
+	ensure("evaluate at shifted parameters", ev.evaluate());
+	F = ev.getCalcMeas();
+	ensure_equals("DVER at the shifted parameters", F(dverRow), 1.3, 1e-12);
+	ensure("OBSXYZ at the shifted parameters", (F.segment<3>(xyzRow) - Eigen::Vector3d(10.1, 0.2, 1.3)).cwiseAbs().maxCoeff() < 1e-12);
 }
 
 }; // namespace tut

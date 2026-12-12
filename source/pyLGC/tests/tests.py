@@ -535,6 +535,20 @@ def test_solve_uses_observations():
         ev.getPointCovariance("P10")
 
 
+def test_calc_meas_point_with_sigma(tmp_path):
+    path = tmp_path / "pointSigma.lgc2"
+    path.write_text(POINT_SIGMA_INPUT)
+    ev = pyLGC.Evaluator(str(path))
+    ev.evaluate()
+    # OBSXYZ and the point with sigma both calculate the coordinates of A
+    assert norm(ev.getCalcMeas() - [1.0, 2.0, 3.0, 1.0, 2.0, 3.0], np.inf) < 1e-12
+    ev.setParameters(ev.getEstimatedParameters() + [0.1, 0.2, 0.3])
+    ev.evaluate()
+    calc = ev.getCalcMeas()
+    assert norm(calc - [1.1, 2.2, 3.3, 1.1, 2.2, 3.3], np.inf) < 1e-12
+    assert norm(calc - ev.getObservations() - ev.getMisclosure(), np.inf) == 0.0
+
+
 def test_set_observations_wrong_dimension():
     ev = pyLGC.Evaluator(CHAIN_FILE)
     with pytest.raises(RuntimeError, match="wrong dimension"):

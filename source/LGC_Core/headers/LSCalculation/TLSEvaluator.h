@@ -72,6 +72,9 @@ public:
 	Eigen::VectorXd getObservations() const;
 	// sets L; the NaN rows of getObservations must stay NaN. Requires a new evaluate() and invalidates the covariances
 	void setObservations(const Eigen::VectorXd &obs);
+	// calculated measurements F(x) = L + W at the evaluated parameters, in the order of the observation indices;
+	// NaN where getObservations is NaN. Requires evaluate()
+	Eigen::VectorXd getCalcMeas() const;
 	// triggers evaluation at the current set parameter
 	bool evaluate();
 	// functions evaluations at current parameter (whch can be controlled by get/set)

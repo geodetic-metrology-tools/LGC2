@@ -227,6 +227,16 @@ extern "C"
 		CATCH_ERR
 	}
 
+	int lgcEvaluatorGetCalcMeas(LGCEvaluator ev, double **outData, int *outLen)
+	{
+		try
+		{
+			eigenVecToArray(EV(ev).getCalcMeas(), outData, outLen);
+			return 0;
+		}
+		CATCH_ERR
+	}
+
 	int lgcEvaluatorSetObservations(LGCEvaluator ev, const double *data, int len)
 	{
 		try

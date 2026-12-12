@@ -64,6 +64,7 @@ _ev_get_misc = _sig("lgcEvaluatorGetMisclosure", _int, [_vp, _dpp, _ip])
 _ev_get_cmisc = _sig("lgcEvaluatorGetConstraintMisclosure", _int, [_vp, _dpp, _ip])
 _ev_get_obs = _sig("lgcEvaluatorGetObservations", _int, [_vp, _dpp, _ip])
 _ev_set_obs = _sig("lgcEvaluatorSetObservations", _int, [_vp, _dp, _int])
+_ev_get_calc = _sig("lgcEvaluatorGetCalcMeas", _int, [_vp, _dpp, _ip])
 _ev_get_A = _sig(
     "lgcEvaluatorGetFirstDesignMatrix", _int, [_vp, _ipp, _ipp, _dpp, _ip, _ip, _ip]
 )
@@ -283,6 +284,9 @@ class Evaluator:
     def setObservations(self, obs):
         arr = np.ascontiguousarray(obs, dtype=np.float64).ravel()
         _check(_ev_set_obs(self._h, arr.ctypes.data_as(_dp), len(arr)))
+
+    def getCalcMeas(self):
+        return _doubles(_ev_get_calc, self._h)
 
     def getFirstDesignMatrix(self):
         return _sparse(_ev_get_A, self._h)

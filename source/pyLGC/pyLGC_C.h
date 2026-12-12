@@ -55,6 +55,9 @@ extern "C"
 	   must stay NaN when setting. Setting requires a new evaluation and invalidates the covariances. */
 	PYLGC_API int lgcEvaluatorGetObservations(LGCEvaluator ev, double **outData, int *outLen);
 	PYLGC_API int lgcEvaluatorSetObservations(LGCEvaluator ev, const double *data, int len);
+	/* Calculated measurements F(x) = L + W at the evaluated parameters (radians, metres), NaN where L is NaN.
+	   Requires a preceding evaluation. */
+	PYLGC_API int lgcEvaluatorGetCalcMeas(LGCEvaluator ev, double **outData, int *outLen);
 
 	/* Sparse matrices as COO triplets (rows, cols, vals arrays of length nnz) */
 	PYLGC_API int lgcEvaluatorGetFirstDesignMatrix(LGCEvaluator ev, int **outRows, int **outCols, double **outVals, int *outNnz, int *outNrows, int *outNcols);
