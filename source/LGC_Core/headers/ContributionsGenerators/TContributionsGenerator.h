@@ -124,6 +124,8 @@ public:
 
 	///  Returns the contribution for a RADI measurement
 	PtOrientationContrib getRADIContrib(const TRADI &radi);
+	/// Returns the offset of a position, given in the frame of the point of the RADI, from the line through the provisional position of that point
+	TLength getRADIOffset(const TRADI &radi, TPositionVector position);
 
 	/// Returns the contribution for the OBSXYZ measurement
 	OBSXYZContrib getOBSXYZContrib(const TOBSXYZ &obsxyz);

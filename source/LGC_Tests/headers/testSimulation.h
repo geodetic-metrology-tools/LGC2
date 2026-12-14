@@ -61,5 +61,29 @@ B 10 0 0
 A B 0
 *END
 )";
+
+// B is the orientation point of the PDOR; C and D have a RADI of bearing 0, which calculates -(X - Xprov); D is a point with sigma
+char const *const RADI_PDOR = R"(*TITR
+SIMU of RADI and PDOR
+*OLOC
+*PREC 7
+*SIMU 3 1
+*INSTR
+*PDOR
+B
+*CALA
+A 0 0 0
+*POIN
+B 100 100 0
+C 50 0 0
+D 0 50 0 SX 1 SY 1 SZ 1
+*RADI 1
+C 0
+D 0
+*OBSXYZ
+B 100 100 0 1 1 1
+C 50 0 0 1 1 1
+*END
+)";
 } // namespace Simu
 #endif

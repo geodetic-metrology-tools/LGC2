@@ -133,6 +133,7 @@ void object::test<4>()
 		{"ORIE", TestNonTSTN::ORIE_TRGT_READ},
 		{"DVER", TestNonTSTN::DVER_INSTR},
 		{"RADI", TestNonTSTN::RADI_INSTR},
+		{"PDOR", MixObs::PDOR_1CALA_0},
 		{"UVD UVEC", TestCAM::UVEC_HEMISPHERE},
 		{"INCLY ROLLY", TestINCL::INCLY_ROLLY_CONTRIBUTION_TEST},
 		{"point with sigma", pointWithSigma::computation1},
@@ -160,13 +161,8 @@ void object::test<4>()
 		ensure(msg("L and calcMeas are finite").c_str(), L0.allFinite() && F0.allFinite());
 		ensure(msg("W = calcMeas - L in every row").c_str(), (F0 - L0 - W0).cwiseAbs().maxCoeff() < 1e-12);
 
-		// a different change in every row; a RADI has no observed value, its row stays 0
-		Eigen::VectorXd e = Eigen::VectorXd::LinSpaced(L0.size(), 1e-6, 1e-6 * L0.size());
-		if (types == "RADI")
-		{
-			ensure(msg("the rows without observed value are 0").c_str(), L0.cwiseAbs().maxCoeff() == 0.0);
-			e.setZero();
-		}
+		// a different change in every row
+		const Eigen::VectorXd e = Eigen::VectorXd::LinSpaced(L0.size(), 1e-6, 1e-6 * L0.size());
 
 		ev.setObservations(L0 + e);
 		ensure(msg("evaluate after setObservations").c_str(), ev.evaluate());
@@ -215,17 +211,6 @@ void object::test<5>()
 		return false;
 	};
 
-	// RADI: its row holds no observed value
-	std::stringstream radiInput(TestNonTSTN::RADI_INSTR);
-	TLSEvaluator radi(radiInput);
-	radi.evaluate();
-	const Eigen::VectorXd radiW0 = radi.getMisclosure();
-	Eigen::VectorXd obs = radi.getObservations();
-	ensure("The RADI row is 0.", obs.size() == 1 && obs(0) == 0.0);
-	obs(0) = 1e-3;
-	ensure("A value for a RADI is refused.", refused(radi, obs));
-	ensure("The refused vector changes nothing.", radi.evaluate() && (radi.getMisclosure() - radiW0).cwiseAbs().maxCoeff() == 0.0);
-
 	std::stringstream infiler(pointWithSigma::computation1);
 	TLSEvaluator ev(infiler);
 	ev.evaluate();
@@ -234,7 +219,7 @@ void object::test<5>()
 	ensure("A vector of the wrong size is refused.", refused(ev, Eigen::VectorXd::Zero(L0.size() + 1)));
 	for (int row = 0; row < L0.size(); ++row)
 	{
-		obs = L0;
+		Eigen::VectorXd obs = L0;
 		obs(row) = std::numeric_limits<double>::quiet_NaN();
 		ensure("NaN for an observation is refused.", refused(ev, obs));
 	}
@@ -322,6 +307,60 @@ A B 1
 	ensure("After the solve the getters require a new evaluate.", refused);
 	ensure("evaluate after the solve", ev.evaluate());
 	ensure_equals("Misclosure at the solution", ev.getMisclosure()(0), 0.0, 1e-9);
+}
+
+template<>
+template<>
+void object::test<8>()
+{
+	set_test_name("RADI: observed offset from the line, given by OFFSET or set as observation");
+	// P at (10, 20, 0) and Q at (30, 40, 0), each with an OBSXYZ at its provisional position and a RADI, all with 1 mm.
+	// The RADI of P has the bearing 0 and calculates -(X - Xprov), its observed offset is 2 mm;
+	// the RADI of Q has the bearing 100 gon and calculates Y - Yprov, it has no observed offset.
+	std::stringstream infiler(R"(*TITR
+radi
+*OLOC
+*INSTR
+*POIN
+P 10 20 0
+Q 30 40 0
+*RADI 1
+P 0 OFFSET 0.002
+Q 100
+*OBSXYZ
+P 10 20 0 1 1 1
+Q 30 40 0 1 1 1
+*END
+)");
+	TLSEvaluator ev(infiler);
+	const auto &radi = ev.getData().getTree().begin()->get()->measurements.fRADI;
+	const int rowP = radi.front().getFirstObservationIndex();
+	const int rowQ = radi.back().getFirstObservationIndex();
+	Eigen::VectorXd provisional(6);
+	provisional << 10.0, 20.0, 0.0, 30.0, 40.0, 0.0;
+	ensure("The unknowns are X, Y and Z of P and of Q.", ev.getEstParams().size() == 6 && (ev.getEstParams() - provisional).cwiseAbs().maxCoeff() == 0.0);
+
+	ensure("evaluate", ev.evaluate());
+	ensure_equals("P: observed offset of the input", ev.getObservations()(rowP), 0.002, 1e-15);
+	ensure_equals("Q: no observed offset in the input", ev.getObservations()(rowQ), 0.0);
+	ensure_equals("P: misclosure at the provisional position", ev.getMisclosure()(rowP), -0.002, 1e-15);
+	ensure_equals("Q: misclosure at the provisional position", ev.getMisclosure()(rowQ), 0.0, 1e-15);
+
+	// X of P is the mean of the OBSXYZ at 0 and of the RADI at -2 mm
+	TVector solution;
+	ensure("solve", ev.tryLGCSolve(solution));
+	ensure_equals("P: X after the adjustment", solution(0), 10.0 - 0.001, 1e-10);
+	ensure_equals("Q: Y after the adjustment", solution(4), 40.0, 1e-10);
+
+	// an observed offset of 3 mm for Q: Y of Q is the mean of the OBSXYZ at 0 and of the RADI at +3 mm
+	ensure("evaluate after the solve", ev.evaluate());
+	Eigen::VectorXd obs = ev.getObservations();
+	obs(rowQ) = 0.003;
+	ev.setObservations(obs);
+	ensure_equals("Q: the offset is stored in the measurement", radi.back().getObsOffset().getMetresValue(), 0.003, 1e-15);
+	ensure("solve with the offset set", ev.tryLGCSolve(solution));
+	ensure_equals("Q: Y with the offset set", solution(4), 40.0 + 0.0015, 1e-10);
+	ensure_equals("P: X with the offset of Q set", solution(0), 10.0 - 0.001, 1e-10);
 }
 
 }; // namespace tut

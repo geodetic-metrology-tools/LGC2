@@ -1374,28 +1374,35 @@ PtOrientationContrib TContributionsGenerator::getPDORContrib(const TPdorObs &pdo
 	return {oriPointContrib, fRefPtTransformContrib, calcmeas};
 }
 
-// RADI contribution
-PtOrientationContrib TContributionsGenerator::getRADIContrib(const TRADI &radi)
+TLength TContributionsGenerator::getRADIOffset(const TRADI &radi, TPositionVector position)
 {
 	// Constraint made in CCS, later could be extended to subframe
 	fPointTransfo.setMLA(false);
 
 	TPositionVector prov = radi.station->getProvisionalValue();
-	TPositionVector estimated = radi.station->getEstimatedValue();
 	const TLOR2LOR &Lor2RootTrafo = fPointTransfo.getLORTransformation(radi.station->getFrameTreePosition(), fPointTransfo.getTree()->begin()); // Transform to ROOT
-	Lor2RootTrafo.transform(estimated);
+	Lor2RootTrafo.transform(position);
 	Lor2RootTrafo.transform(prov);
 
 	TReal xp = prov.getX().getMetresValue();
 	TReal yp = prov.getY().getMetresValue();
 
-	TReal xe = estimated.getX().getMetresValue();
-	TReal ye = estimated.getY().getMetresValue();
+	TReal xe = position.getX().getMetresValue();
+	TReal ye = position.getY().getMetresValue();
 
 	TAngle bear = radi.getAngleCnstr() + radi.getConstAngle();
 
-	// gets calc value and sigma
-	TLength calcmeas = TLength(sinq(bear) * (ye - yp) - cosq(bear) * (xe - xp));
+	return TLength(sinq(bear) * (ye - yp) - cosq(bear) * (xe - xp));
+}
+
+// RADI contribution
+PtOrientationContrib TContributionsGenerator::getRADIContrib(const TRADI &radi)
+{
+	// gets calc value: the offset of the estimated position from the line
+	TLength calcmeas = getRADIOffset(radi, radi.station->getEstimatedValue());
+
+	const TLOR2LOR &Lor2RootTrafo = fPointTransfo.getLORTransformation(radi.station->getFrameTreePosition(), fPointTransfo.getTree()->begin()); // Transform to ROOT
+	TAngle bear = radi.getAngleCnstr() + radi.getConstAngle();
 
 	// calculated contibutions in a local system
 	TReal a = -LITERAL(1.0) * cosq(bear); // xPt coefficient

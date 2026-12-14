@@ -1249,8 +1249,8 @@ void TLSInputMatricesFiller::addRADIContributions(const std::list<TRADI> &radiMe
 				isProcessOK = isProcessOK && addTransformationContribution(itTgTransform->first, itTgTransform->second, eqIdx, matrices);
 		}
 
-		// Set Misclosure vector: the offset from the line, a RADI has no observed value
-		isProcessOK = isProcessOK && setObservationRow(matrices, eqIdx, contributions.calcmeas, 0.0);
+		// Set Misclosure vector: the offset from the line against the observed offset
+		isProcessOK = isProcessOK && setObservationRow(matrices, eqIdx, contributions.calcmeas, meas->getObsOffset());
 
 		// Add weight matrix element
 		if (pow2(meas->getObservedStDev()) < nullLimit)

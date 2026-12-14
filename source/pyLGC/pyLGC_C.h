@@ -51,8 +51,8 @@ extern "C"
 	PYLGC_API int lgcEvaluatorGetConstraintMisclosure(LGCEvaluator ev, double **outData, int *outLen);
 
 	/* Observation vector L of the misclosure W = F(x) - L (radians, metres); getting it requires a preceding evaluation. A point with sigma
-	   contributes its observed coordinates (rotated by its angles), equal to the provisional ones for the input as read. A RADI has no observed
-	   value: its row is 0 and must stay 0 when setting. Setting requires a new evaluation and invalidates the covariances. */
+	   contributes its observed coordinates (rotated by its angles), equal to the provisional ones for the input as read. A RADI contributes
+	   the observed offset of its point from the line, 0 unless given. Setting requires a new evaluation and invalidates the covariances. */
 	PYLGC_API int lgcEvaluatorGetObservations(LGCEvaluator ev, double **outData, int *outLen);
 	PYLGC_API int lgcEvaluatorSetObservations(LGCEvaluator ev, const double *data, int len);
 	/* Calculated measurements F(x) at the evaluated parameters (radians, metres), an angle on the branch of its observation.

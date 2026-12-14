@@ -307,6 +307,14 @@ void TLSSimulation::simulateValues()
 
 	// Simulate the observed offsets of the points with sigma
 	updatePointSigmaSimValues();
+
+	// Simulate the observed offsets of the RADI and the observed bearing of the PDOR
+	for (auto &node : fData.getTree())
+	{
+		updateRADISimValues(node->measurements.fRADI);
+		if (node->measurements.fPDOR.isInitialised())
+			updatePDORSimValues(node->measurements.fPDOR);
+	}
 }
 
 void TLSSimulation::updateDVERSimValues(std::list<TDVER> &dver)
@@ -605,6 +613,21 @@ void TLSSimulation::updateOBSXYZSimValues(std::list<TOBSXYZ> &obsxyz)
 		itOBSXYZ.obsValue.setY(TLength(getSimulatedValue(calcY, sigmaY)));
 		itOBSXYZ.obsValue.setZ(TLength(getSimulatedValue(calcZ, sigmaZ)));
 	}
+}
+
+void TLSSimulation::updateRADISimValues(std::list<TRADI> &radi)
+{
+	for (auto &itRADI : radi)
+	{
+		const auto contrib = fCGenerator.getRADIContrib(itRADI);
+		itRADI.setObsOffset(TLength(getSimulatedValue(contrib.calcmeas, itRADI.getObservedStDev())));
+	}
+}
+
+void TLSSimulation::updatePDORSimValues(TPdorObs &pdor)
+{
+	const auto contrib = fCGenerator.getPDORContrib(pdor);
+	pdor.setBearing(TAngle(getSimulatedValue(contrib.calcmeas, pdor.getSigma().getRadiansValue())));
 }
 
 void TLSSimulation::updatePointSigmaSimValues()

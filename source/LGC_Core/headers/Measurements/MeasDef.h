@@ -450,6 +450,9 @@ public:
 
 	/// Return the angle constraint value
 	inline TAngle getAngleCnstr() const { return fAngleCnstr; }
+
+	/// Return the observed offset of the point from the line through its provisional position
+	inline TLength getObsOffset() const { return fObsOffset; }
 	//@}
 
 	/*!@name Settings */
@@ -462,11 +465,13 @@ public:
 	inline void setResidual(TLength res) { fResidual = res; }
 	/// Set the angle constraint value
 	inline void setAngleCnstr(TAngle angl) { fAngleCnstr = angl; }
+	/// Set the observed offset of the point from the line through its provisional position
+	inline void setObsOffset(TLength offset) { fObsOffset = offset; }
 	//@}
 
-	// radi is seen as a "constraint"
-	virtual void setObsVector(const Eigen::VectorXd &obsVect) override { setAngleCnstr(TAngle(obsVect(0))); }
-	virtual Eigen::VectorXd getObsVector() const override { return Eigen::VectorXd::Constant(1, getAngleCnstr().getRadiansValue()); }
+	// the observation of a RADI is the offset of its point from the line
+	virtual void setObsVector(const Eigen::VectorXd &obsVect) override { setObsOffset(TLength(obsVect(0))); }
+	virtual Eigen::VectorXd getObsVector() const override { return Eigen::VectorXd::Constant(1, getObsOffset().getMetresValue()); }
 #if USE_SERIALIZER
 	// Inherited via Serializable
 	virtual void serialize(ObjectSerializer &obj) const;
@@ -481,6 +486,8 @@ private:
 	TLength fSigmaObsVal;
 	// Constant angle
 	TAngle fConstAngleVal{0};
+	// Observed offset of the point from the line through its provisional position
+	TLength fObsOffset{0.0};
 };
 /*!
 \ingroup Measurements
@@ -528,8 +535,10 @@ public:
 
 	/// Sets a residual of observed angle
 	void setAngleResidual(const TAngle &a) { fbearingResidual = a; }
+	/// Sets the observed bearing
+	void setBearing(const TAngle &bearing) { fbearing = bearing; }
 	//@}
-	virtual void setObsVector(const Eigen::VectorXd &obsVect) override { fbearing = TAngle(obsVect(0)); }
+	virtual void setObsVector(const Eigen::VectorXd &obsVect) override { setBearing(TAngle(obsVect(0))); }
 	virtual Eigen::VectorXd getObsVector() const override { return Eigen::VectorXd::Constant(1, getBearing().getRadiansValue()); }
 
 #if USE_SERIALIZER

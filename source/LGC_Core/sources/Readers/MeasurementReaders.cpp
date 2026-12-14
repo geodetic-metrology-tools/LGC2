@@ -1225,6 +1225,7 @@ void TKeyRADI::parse(const std::vector<std::string> &tokens, bool activeLine, in
 
 		radi.setObservedStDev(TLength(opts.getParamRmm2m("OBSE", sigma)));
 		radi.setConstAngle(TAngle(opts.getParamRgon2rad("ACST", constAngle)));
+		radi.setObsOffset(TLength(opts.getParamR("OFFSET", 0.0)));
 
 		radi.line = line;
 		radi.setActive(proj.getCurrentNode().measurements.radiActive && activeLine); // Active only if ROM active as well

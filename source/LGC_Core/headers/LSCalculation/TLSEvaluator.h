@@ -68,9 +68,9 @@ public:
 	TDenseMatrix getRelativeCovariance(const std::string &point1, const std::string &point2, const std::string &frame) const;
 	// observation vector L of the misclosure W = F(x) - L, in the order of the observation indices (radians, metres);
 	// a point with sigma contributes its observed coordinates rotMat x_obs, equal to rotMat x_prov for the input as read;
-	// a RADI has no observed value, its row is 0. Requires evaluate()
+	// a RADI contributes the observed offset of its point from the line, 0 unless given. Requires evaluate()
 	Eigen::VectorXd getObservations() const;
-	// sets L; the row of a RADI must stay 0. Requires a new evaluate() and invalidates the covariances
+	// sets L. Requires a new evaluate() and invalidates the covariances
 	void setObservations(const Eigen::VectorXd &obs);
 	// calculated measurements F(x) at the evaluated parameters, in the order of the observation indices;
 	// an angle is given on the branch of its observation, so that W = F(x) - L holds in every row. Requires evaluate()

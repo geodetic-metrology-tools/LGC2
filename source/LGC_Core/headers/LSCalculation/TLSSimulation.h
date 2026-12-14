@@ -102,6 +102,8 @@ private:
 
 	void updateECWSSimValues(const TECWSROM &ecwsROM, std::list<TECWS> &ecws);
 	void updateOBSXYZSimValues(std::list<TOBSXYZ> &obsxyz);
+	void updateRADISimValues(std::list<TRADI> &radi);
+	void updatePDORSimValues(TPdorObs &pdor);
 
 	void updateECWISimValues(const TECWIROM &ecwiROM, std::list<TECWI> &ecws);
 

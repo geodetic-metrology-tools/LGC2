@@ -610,3 +610,36 @@ def test_observations_point_with_sigma(tmp_path):
     bad[3] = np.nan
     with pytest.raises(RuntimeError, match="finite"):
         ev.setObservations(bad)
+
+
+RADI_INPUT = """*TITR
+P with an OBSXYZ at its provisional position and a RADI of bearing 0, which calculates -(X - Xprov); all with 1 mm
+*OLOC
+*INSTR
+*POIN
+P 10 20 0
+*RADI 1
+P 0
+*OBSXYZ
+P 10 20 0 1 1 1
+*END
+"""
+
+
+def test_observations_radi(tmp_path):
+    path = tmp_path / "radi.lgc2"
+    path.write_text(RADI_INPUT)
+    ev = pyLGC.Evaluator(str(path))
+    ev.evaluate()
+    L = ev.getObservations()
+    # the RADI is the row of input line 8, its observed offset is 0 unless given
+    (row,) = [i for i, line in ev.getObsIndexToLineNumber().items() if line == 8]
+    assert L[row] == 0.0
+    # an observed offset of 2 mm: X is the mean of the OBSXYZ at 0 and of the RADI at -2 mm
+    L[row] = 2e-3
+    ev.setObservations(L)
+    ok, _ = ev.solve()
+    assert ok
+    assert (
+        norm(ev.getPoint("P").getEstVector() - [10.0 - 1e-3, 20.0, 0.0], np.inf) < 1e-10
+    )

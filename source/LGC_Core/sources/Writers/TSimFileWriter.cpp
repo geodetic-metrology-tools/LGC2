@@ -4,7 +4,9 @@
 
 #include "TSimFileWriter.h"
 
+#include <TContributionsGenerator.h>
 #include <TLGCData.h>
+#include <TPointTransformer.h>
 
 #include "TSeparatedFormatTStream.h"
 //////////////////////////////////////////////////////////////////////
@@ -451,8 +453,11 @@ void TSimFileWriter::writePoint(TDataTreeIterator frameIt)
 
 			(*stream) << data->getConfig().pdor.fptname;
 
-			if (pdor.hasBearing)
-				(*stream) << sep << data->getConfig().pdor.fgis.getGonsValue();
+			// the observed bearing is written if it is given in the input or differs from the one of the provisional coordinates (simulated or set)
+			const TPdorObs &pdorObs = frameIt->get()->measurements.fPDOR;
+			const TAngle bearing = pdorObs.isInitialised() ? pdorObs.getBearing() : pdor.fgis;
+			if (pdor.hasBearing || bearing.getRadiansValue() != pdor.fgis.getRadiansValue())
+				(*stream) << sep << bearing.getGonsValue();
 
 			(*stream) << endl;
 		}
@@ -1024,6 +1029,18 @@ void TSimFileWriter::writeRADIMeas(TRADI *meas)
 	(*stream) << meas->station->getName() << sep << meas->getAngleCnstr().getGonsValue() << sep;
 	(*stream) << "OBSE" << sep << meas->getObservedStDev().getMMetresValue() << sep;
 	(*stream) << "ACST" << sep << meas->getConstAngle().getGonsValue() << sep;
+
+	// the observed offset from the line; a point with sigma is written at its observed position, the offset then refers to the line through that position
+	TLength offset = meas->getObsOffset();
+	const LGCAdjustablePoint &point = *meas->station;
+	if (point.hasPointSigma() && !point.getPointSigmaData().fObsOffset.isZero(0.0))
+	{
+		TPointTransformer transformer(&data->getTree(), data->getConfig().referential);
+		TContributionsGenerator generator(transformer);
+		offset -= generator.getRADIOffset(*meas, point.getPointSigmaData().calcObservedPosition(point, data));
+	}
+	if (offset.getMetresValue() != 0.0)
+		(*stream) << "OFFSET" << sep << offset.getMetresValue() << sep;
 
 	writeObsID(meas->obsID);
 

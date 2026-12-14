@@ -141,13 +141,6 @@ void forEachMeasurement(TLGCData &data, F &&f)
 	}
 }
 
-// the calculated measurement of RADI is the offset from the line at the given bearing, it has no observed value
-template<typename TMeas>
-constexpr bool hasObservedValue()
-{
-	return !std::is_same_v<TMeas, TRADI>;
-}
-
 std::string describeObservationRow(const TLGCData &data, int row)
 {
 	const auto line = data.fObsIndexToLineNumber.find(row);
@@ -357,15 +350,7 @@ void TLSEvaluator::setObservations(const Eigen::VectorXd &obs)
 		throw std::runtime_error("observation vector has wrong dimension, expected: " + std::to_string(nbObs) + ", actual: " + std::to_string(obs.size()));
 	// check every row before changing a measurement
 	std::vector<bool> mapped(nbObs, false);
-	forEachMeasurement(*fData, [&](auto &meas) {
-		const int first = meas.getFirstObservationIndex();
-		const int dim = meas.getObsDim();
-		std::fill(mapped.begin() + first, mapped.begin() + first + dim, true);
-		if constexpr (!hasObservedValue<std::decay_t<decltype(meas)>>())
-			for (int row = first; row < first + dim; ++row)
-				if (obs(row) != 0.0)
-					throw std::invalid_argument(describeObservationRow(*fData, row) + " belongs to a RADI and has no observed value: it must stay 0");
-	});
+	forEachMeasurement(*fData, [&](auto &meas) { std::fill_n(mapped.begin() + meas.getFirstObservationIndex(), meas.getObsDim(), true); });
 	for (const auto &pt : fData->getPoints())
 	{
 		if (!pt.hasPointSigma())
@@ -383,10 +368,7 @@ void TLSEvaluator::setObservations(const Eigen::VectorXd &obs)
 	}
 	isUptoDate = false;
 	fCovarianceValid = false;
-	forEachMeasurement(*fData, [&](auto &meas) {
-		if constexpr (hasObservedValue<std::decay_t<decltype(meas)>>())
-			meas.setObsVector(obs.segment(meas.getFirstObservationIndex(), meas.getObsDim()));
-	});
+	forEachMeasurement(*fData, [&](auto &meas) { meas.setObsVector(obs.segment(meas.getFirstObservationIndex(), meas.getObsDim())); });
 	for (auto &pt : fData->getPoints())
 	{
 		if (!pt.hasPointSigma())
