@@ -106,6 +106,14 @@ _ev_cov_relative_many = _sig(
     _int,
     [_vp, _cpp, _cpp, _int, _cpp, _int, _dpp],
 )
+_ev_point_estimate = _sig(
+    "lgcEvaluatorGetPointEstimate", _int, [_vp, _cp, _cp, _dpp, _ip]
+)
+_ev_relative_estimates = _sig(
+    "lgcEvaluatorGetRelativeEstimates",
+    _int,
+    [_vp, _cpp, _cpp, _int, _cpp, _int, _dpp],
+)
 
 _ev_get_point = _sig("lgcEvaluatorGetPoint", _vp, [_vp, _cp])
 _ev_get_frame = _sig("lgcEvaluatorGetFrame", _vp, [_vp, _cp])
@@ -209,6 +217,23 @@ def _blocks(data, count, size):
     finally:
         _free_double(data)
     return out.reshape(count, size, size)
+
+
+def _pair_arguments(pairs, frame):
+    """C arguments for a list of point pairs and their frames. An entry is
+    (point1, point2) or (point1, point2, frame); entries without a frame use
+    the argument frame: one name for all of them, or a list with one name per
+    entry when no entry names a frame."""
+    if any(len(entry) == 3 for entry in pairs):
+        if not isinstance(frame, str):
+            raise ValueError("Frames are given in the entries and as a list.")
+        frames = [entry[2] if len(entry) == 3 else frame for entry in pairs]
+    else:
+        frames = [frame] if isinstance(frame, str) else list(frame)
+    first = (_cp * len(pairs))(*[entry[0].encode("utf-8") for entry in pairs])
+    second = (_cp * len(pairs))(*[entry[1].encode("utf-8") for entry in pairs])
+    names = (_cp * len(frames))(*[name.encode("utf-8") for name in frames])
+    return first, second, len(pairs), names, len(frames)
 
 
 def _sparse(func, *args):
@@ -401,23 +426,34 @@ class Evaluator:
         )
 
     def getRelativeCovariances(self, pairs, frame="ROOT"):
-        frames = [frame] if isinstance(frame, str) else list(frame)
-        first = (_cp * len(pairs))(*[p.encode("utf-8") for p, _ in pairs])
-        second = (_cp * len(pairs))(*[p.encode("utf-8") for _, p in pairs])
-        names = (_cp * len(frames))(*[f.encode("utf-8") for f in frames])
         data = _dp()
         _check(
             _ev_cov_relative_many(
-                self._h,
-                first,
-                second,
-                len(pairs),
-                names,
-                len(frames),
-                ctypes.byref(data),
+                self._h, *_pair_arguments(pairs, frame), ctypes.byref(data)
             )
         )
         return _blocks(data, len(pairs), 3)
+
+    def getPointEstimate(self, point, frame="ROOT"):
+        return _doubles(
+            _ev_point_estimate, self._h, point.encode("utf-8"), frame.encode("utf-8")
+        )
+
+    def getRelativeEstimate(self, point1, point2, frame="ROOT"):
+        return self.getRelativeEstimates([(point1, point2)], frame)[0]
+
+    def getRelativeEstimates(self, pairs, frame="ROOT"):
+        data = _dp()
+        _check(
+            _ev_relative_estimates(
+                self._h, *_pair_arguments(pairs, frame), ctypes.byref(data)
+            )
+        )
+        try:
+            out = np.ctypeslib.as_array(data, shape=(3 * len(pairs),)).copy()
+        finally:
+            _free_double(data)
+        return out.reshape(len(pairs), 3)
 
     def getObsIndexToLineNumber(self):
         keys = _ip()

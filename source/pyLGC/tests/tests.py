@@ -503,6 +503,12 @@ def test_relative_covariances(chain):
     assert norm(C[0] - np.diag([0.0, 9e-6, 0.0]), np.inf) < 1e-15
     assert norm(C[1] - np.diag([0.0, 0.0, 1e-6]), np.inf) < 1e-15
     assert chain.getRelativeCovariances([]).shape == (0, 3, 3)
+    # entries with their own frame, the others use the argument
+    C = chain.getRelativeCovariances([("P1", "P10", "RX100"), ("P3", "P4")])
+    assert norm(C[0] - np.diag([0.0, 9e-6, 0.0]), np.inf) < 1e-15
+    assert norm(C[1] - np.diag([0.0, 0.0, 1e-6]), np.inf) < 1e-15
+    with pytest.raises(ValueError):
+        chain.getRelativeCovariances([("P1", "P10", "RX100")], ["ROOT"])
 
 
 def test_propagate_covariance_blocks(chain):
@@ -519,6 +525,49 @@ def test_propagate_covariance_blocks(chain):
     B = chain.propagateCovarianceBlocks(J, 2)
     assert B.shape == (1, 2, 2)
     assert norm(B[0] - 1e-6 * np.array([[9.0, 3.0], [3.0, 4.0]]), np.inf) < 1e-15
+
+
+def test_point_estimate(chain):
+    # P1 and P10 are at X = 10 and 100 m; their heights are set to 0.2 and 0.5 m.
+    # Frame RX100 is turned by 100 gon about X: the height axis of ROOT is its -Y axis.
+    x = chain.getEstimatedParameters()
+    x[chain.getPoint("P1").getFirstUidx()] = 0.2
+    x[chain.getPoint("P10").getFirstUidx()] = 0.5
+    chain.setParameters(x)
+    assert norm(chain.getPointEstimate("P10") - [100.0, 0.0, 0.5], np.inf) < 1e-12
+    assert (
+        norm(chain.getPointEstimate("P10", "RX100") - [100.0, -0.5, 0.0], np.inf)
+        < 1e-12
+    )
+    assert norm(chain.getPointEstimate("P0"), np.inf) < 1e-12
+
+    assert (
+        norm(chain.getRelativeEstimate("P1", "P10") - [90.0, 0.0, 0.3], np.inf) < 1e-12
+    )
+    assert (
+        norm(
+            chain.getRelativeEstimate("P1", "P10", "RX100") - [90.0, -0.3, 0.0], np.inf
+        )
+        < 1e-12
+    )
+    D = chain.getRelativeEstimates(
+        [("P1", "P10"), ("P10", "P1", "RX100"), ("P0", "P10")]
+    )
+    assert D.shape == (3, 3)
+    assert (
+        norm(D - [[90.0, 0.0, 0.3], [-90.0, 0.3, 0.0], [100.0, 0.0, 0.5]], np.inf)
+        < 1e-12
+    )
+    D = chain.getRelativeEstimates([("P1", "P10"), ("P1", "P10")], ["ROOT", "RX100"])
+    assert norm(D - [[90.0, 0.0, 0.3], [90.0, -0.3, 0.0]], np.inf) < 1e-12
+    assert chain.getRelativeEstimates([]).shape == (0, 3)
+
+    with pytest.raises(RuntimeError, match="not known"):
+        chain.getPointEstimate("NOPOINT")
+    with pytest.raises(RuntimeError, match="not found"):
+        chain.getPointEstimate("P1", "NOFRAME")
+    with pytest.raises(RuntimeError, match="one per pair"):
+        chain.getRelativeEstimates([("P1", "P10")], ["ROOT", "RX100"])
 
 
 def test_point_covariance(chain):

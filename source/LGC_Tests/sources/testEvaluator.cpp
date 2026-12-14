@@ -363,15 +363,9 @@ Q 30 40 0 1 1 1
 	ensure_equals("P: X with the offset of Q set", solution(0), 10.0 - 0.001, 1e-10);
 }
 
-template<>
-template<>
-void object::test<9>()
-{
-	set_test_name("Relative covariances of several point pairs, in ROOT and in a turned frame");
-	// A in ROOT with an OBSXYZ of 1 mm on every axis, B in the frame F with an OBSXYZ of 2, 3 and 4 mm on the axes of F.
-	// F is turned by 100 gon about Z, so the X and Y axes of F are the Y and X axes of ROOT, up to the sign.
-	// The two points are independent: the covariance of B - A is the sum of their covariances.
-	std::stringstream infiler(R"(*TITR
+// A at the origin of ROOT and B at (1, 2, 3) in the frame F, each with an OBSXYZ at its position.
+// F has its origin at (10, 0, 0) and is turned by 100 gon about Z: its X axis is the -Y axis of ROOT, its Y axis the X axis of ROOT.
+const std::string pointInTurnedFrame = R"(*TITR
 relative covariances
 *OLOC
 *APRI
@@ -387,7 +381,17 @@ B 1 2 3
 B 1 2 3 2 3 4
 *ENDFRAME
 *END
-)");
+)";
+
+template<>
+template<>
+void object::test<9>()
+{
+	set_test_name("Relative covariances of several point pairs, in ROOT and in a turned frame");
+	// A in ROOT with an OBSXYZ of 1 mm on every axis, B in the frame F with an OBSXYZ of 2, 3 and 4 mm on the axes of F.
+	// F is turned by 100 gon about Z, so the X and Y axes of F are the Y and X axes of ROOT, up to the sign.
+	// The two points are independent: the covariance of B - A is the sum of their covariances.
+	std::stringstream infiler(pointInTurnedFrame);
 	TLSEvaluator ev(infiler);
 	TVector solution;
 	ensure("solve", ev.tryLGCSolve(solution));
@@ -423,6 +427,61 @@ B 1 2 3 2 3 4
 		refused = true;
 	}
 	ensure("Two frames for three pairs are refused.", refused);
+}
+
+template<>
+template<>
+void object::test<10>()
+{
+	set_test_name("Coordinates of a point and coordinate differences expressed in a frame");
+	std::stringstream infiler(pointInTurnedFrame);
+	TLSEvaluator ev(infiler);
+
+	const auto maxDifference = [](const TVector &v, double x, double y, double z) { return (v - Eigen::Vector3d(x, y, z)).cwiseAbs().maxCoeff(); };
+	ensure("B in its own frame", maxDifference(ev.getPointEstimate("B", "F"), 1.0, 2.0, 3.0) < 1e-12);
+	// X = 10 + Y of F, Y = -X of F
+	ensure("B in ROOT", maxDifference(ev.getPointEstimate("B", "ROOT"), 12.0, -1.0, 3.0) < 1e-12);
+	// A is 10 m from the origin of F along -X of ROOT, which is -Y of F
+	ensure("A in F", maxDifference(ev.getPointEstimate("A", "F"), 0.0, -10.0, 0.0) < 1e-12);
+
+	const std::vector<std::pair<std::string, std::string>> pairs{{"A", "B"}, {"B", "A"}, {"B", "B"}};
+	TDenseMatrix D = ev.getRelativeEstimates(pairs, {"ROOT"});
+	ensure_equals("one row per pair", static_cast<int>(D.rows()), 3);
+	ensure("B - A in ROOT", maxDifference(D.row(0).transpose(), 12.0, -1.0, 3.0) < 1e-12);
+	ensure("A - B in ROOT", maxDifference(D.row(1).transpose(), -12.0, 1.0, -3.0) < 1e-12);
+	ensure("B - B", maxDifference(D.row(2).transpose(), 0.0, 0.0, 0.0) < 1e-12);
+	D = ev.getRelativeEstimates(pairs, {"F", "ROOT", "F"});
+	ensure("B - A in F: (1, 2, 3) - (0, -10, 0)", maxDifference(D.row(0).transpose(), 1.0, 12.0, 3.0) < 1e-12);
+	ensure("A - B in ROOT, one frame per pair", maxDifference(D.row(1).transpose(), -12.0, 1.0, -3.0) < 1e-12);
+
+	// B moved by 1 mm along X of F moves by -1 mm along Y of ROOT; the unknowns are X, Y, Z of A and of B
+	Eigen::VectorXd par = ev.getEstParams();
+	ensure_equals("six unknowns", static_cast<int>(par.size()), 6);
+	par(3) += 0.001;
+	ev.setParameters(par);
+	ensure("B in ROOT at the new parameters", maxDifference(ev.getPointEstimate("B", "ROOT"), 12.0, -1.001, 3.0) < 1e-12);
+
+	ensure_equals("no pairs", static_cast<int>(ev.getRelativeEstimates({}, {"ROOT"}).rows()), 0);
+	bool refused = false;
+	try
+	{
+		ev.getRelativeEstimates(pairs, {"ROOT", "F"});
+	}
+	catch (const std::invalid_argument &)
+	{
+		refused = true;
+	}
+	ensure("Two frames for three pairs are refused.", refused);
+	refused = false;
+	try
+	{
+		ev.getPointEstimate("C", "ROOT");
+	}
+	catch (const std::exception &)
+	{
+		refused = true;
+	}
+	ensure("An unknown point is refused.", refused);
 }
 
 }; // namespace tut

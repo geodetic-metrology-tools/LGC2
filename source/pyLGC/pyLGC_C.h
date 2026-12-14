@@ -89,6 +89,13 @@ extern "C"
 	PYLGC_API int
 		lgcEvaluatorGetRelativeCovariances(LGCEvaluator ev, const char *const *points1, const char *const *points2, int nPairs, const char *const *frames, int nFrames, double **outData);
 
+	/* Coordinates of a point expressed in frame, at the current parameters (3 values) */
+	PYLGC_API int lgcEvaluatorGetPointEstimate(LGCEvaluator ev, const char *point, const char *frame, double **outData, int *outLen);
+	/* Coordinate differences points2[i] - points1[i] at the current parameters, row-major one after the other in outData (nPairs x 3).
+	   frames as for lgcEvaluatorGetRelativeCovariances. */
+	PYLGC_API int
+		lgcEvaluatorGetRelativeEstimates(LGCEvaluator ev, const char *const *points1, const char *const *points2, int nPairs, const char *const *frames, int nFrames, double **outData);
+
 	/* Obs-index-to-line-number mapping (parallel key/value arrays) */
 	PYLGC_API int lgcEvaluatorGetObsIndexToLineNumber(LGCEvaluator ev, int **outKeys, int **outValues, int *outLen);
 

@@ -434,10 +434,12 @@ matrix.
     \code{point2} $-$ \code{point1} expressed in \code{frame}.
 
 \item[\code{getRelativeCovariances(pairs, frame="ROOT") -> numpy.ndarray}]
-    The same for a list of \code{(point1, point2)} pairs, returned as
-    an array of shape \code{(pairs, 3, 3)}. \code{frame} is one frame
-    for all pairs or a list with one frame per pair. The pairs are
-    computed together, which is much faster than one call per pair.
+    The same for a list of pairs, returned as an array of shape
+    \code{(pairs, 3, 3)}. An entry of the list is
+    \code{(point1, point2)} or \code{(point1, point2, frame)}. Entries
+    without a frame use the argument \code{frame}: one frame for all of
+    them, or a list with one frame per entry. The pairs are computed
+    together, which is much faster than one call per pair.
 \end{description}
 
 \subsubsection*{Observation Mapping}
@@ -465,6 +467,25 @@ The two methods perform distinct lookups in the underlying engine
 (against \code{LGCAdjustablePoint} and
 \code{TAdjustableHelmertTransformation} respectively), but both return
 the same Python wrapper class (see Section~\ref{sec:adjobj}).
+
+\subsubsection*{Coordinates in a Frame}
+
+Coordinates at the current parameters, expressed in any frame of the
+input file.
+
+\begin{description}[style=nextline, leftmargin=1.5em]
+\item[\code{getPointEstimate(point, frame="ROOT") -> numpy.ndarray}]
+    Coordinates of the point expressed in \code{frame}.
+
+\item[\code{getRelativeEstimate(point1, point2, frame="ROOT") -> numpy.ndarray}]
+    The coordinate difference \code{point2} $-$ \code{point1}
+    expressed in \code{frame}.
+
+\item[\code{getRelativeEstimates(pairs, frame="ROOT") -> numpy.ndarray}]
+    The same for a list of pairs, returned as an array of shape
+    \code{(pairs, 3)}. The list and \code{frame} are given as for
+    \code{getRelativeCovariances()}.
+\end{description}
 
 %--------------------------------------------------------------------------
 \subsection{Class \code{AdjustableObject}}

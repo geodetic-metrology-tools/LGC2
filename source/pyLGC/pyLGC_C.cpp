@@ -55,6 +55,15 @@ static double *blocksToArray(const std::vector<Eigen::MatrixXd> &blocks, int blo
 	return out;
 }
 
+static std::vector<std::pair<std::string, std::string>> toPairs(const char *const *first, const char *const *second, int nPairs)
+{
+	std::vector<std::pair<std::string, std::string>> pairs;
+	pairs.reserve(nPairs);
+	for (int i = 0; i < nPairs; ++i)
+		pairs.emplace_back(first[i], second[i]);
+	return pairs;
+}
+
 static int extractSparse(const TSparseMatrix &mat, int **outRows, int **outCols, double **outVals, int *outNnz, int *outNrows, int *outNcols)
 {
 	int nnz = static_cast<int>(mat.nonZeros());
@@ -386,12 +395,30 @@ extern "C"
 	{
 		try
 		{
-			std::vector<std::pair<std::string, std::string>> pairs;
-			pairs.reserve(nPairs);
-			for (int i = 0; i < nPairs; ++i)
-				pairs.emplace_back(points1[i], points2[i]);
-			*outData = blocksToArray(EV(ev).getRelativeCovariances(pairs, std::vector<std::string>(frames, frames + nFrames)), 3);
+			*outData = blocksToArray(EV(ev).getRelativeCovariances(toPairs(points1, points2, nPairs), std::vector<std::string>(frames, frames + nFrames)), 3);
 			return 0;
+		}
+		CATCH_ERR
+	}
+
+	// --- Coordinates in a frame ------------------------------------------------
+
+	int lgcEvaluatorGetPointEstimate(LGCEvaluator ev, const char *point, const char *frame, double **outData, int *outLen)
+	{
+		try
+		{
+			eigenVecToArray(EV(ev).getPointEstimate(point, frame), outData, outLen);
+			return 0;
+		}
+		CATCH_ERR
+	}
+
+	int lgcEvaluatorGetRelativeEstimates(LGCEvaluator ev, const char *const *points1, const char *const *points2, int nPairs, const char *const *frames, int nFrames, double **outData)
+	{
+		try
+		{
+			int rows = 0, cols = 0;
+			return denseToArray(EV(ev).getRelativeEstimates(toPairs(points1, points2, nPairs), std::vector<std::string>(frames, frames + nFrames)), outData, &rows, &cols);
 		}
 		CATCH_ERR
 	}

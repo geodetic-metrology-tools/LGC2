@@ -56,6 +56,12 @@ public:
 	// this will attempt a normal LGC solve operation; the getters of the evaluation then require a new evaluate()
 	bool tryLGCSolve(TVector &solution);
 
+	// coordinates of a point expressed in frame, at the current parameters
+	TVector getPointEstimate(const std::string &point, const std::string &frame) const;
+	// coordinate differences second - first of point pairs at the current parameters, one row per pair;
+	// frames holds the frame the differences are expressed in, one for all pairs or one per pair
+	TDenseMatrix getRelativeEstimates(const std::vector<std::pair<std::string, std::string>> &pairs, const std::vector<std::string> &frames) const;
+
 	// covariances of the last successful tryLGCSolve, unknowns in the order of getEstParams();
 	// they throw std::logic_error before a successful solve and after setParameters or setObservations
 	// Qxx(unknowns, unknowns)
