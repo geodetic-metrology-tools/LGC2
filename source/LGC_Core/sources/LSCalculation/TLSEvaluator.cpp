@@ -141,7 +141,7 @@ void forEachMeasurement(TLGCData &data, F &&f)
 	}
 }
 
-// the misclosure of RADI is the distance to the line at the given bearing, the bearing is no observed value
+// the calculated measurement of RADI is the offset from the line at the given bearing, it has no observed value
 template<typename TMeas>
 constexpr bool hasObservedValue()
 {
@@ -339,54 +339,44 @@ TDenseMatrix TLSEvaluator::getRelativeCovariance(const std::string &point1, cons
 Eigen::VectorXd TLSEvaluator::getCalcMeas() const
 {
 	checkIsUptoDate();
-	// every row of the misclosure is calcMeas - obs
-	return getObservations() + iMat->getMisclosureVctr();
+	return fMatFiller->getCalcMeasVctr();
 }
 
 Eigen::VectorXd TLSEvaluator::getObservations() const
 {
+	checkIsUptoDate();
+	return fMatFiller->getObsVctr();
+}
+
+void TLSEvaluator::setObservations(const Eigen::VectorXd &obs)
+{
 	const int nbObs = fData->fUEOIndices.OIndex;
-	Eigen::VectorXd obs = Eigen::VectorXd::Constant(nbObs, std::numeric_limits<double>::quiet_NaN());
+	if (obs.size() != nbObs)
+		throw std::runtime_error("observation vector has wrong dimension, expected: " + std::to_string(nbObs) + ", actual: " + std::to_string(obs.size()));
+	// check every row before changing a measurement
 	std::vector<bool> mapped(nbObs, false);
 	forEachMeasurement(*fData, [&](auto &meas) {
 		const int first = meas.getFirstObservationIndex();
 		const int dim = meas.getObsDim();
 		std::fill(mapped.begin() + first, mapped.begin() + first + dim, true);
-		if constexpr (hasObservedValue<std::decay_t<decltype(meas)>>())
-			obs.segment(first, dim) = meas.getObsVector();
+		if constexpr (!hasObservedValue<std::decay_t<decltype(meas)>>())
+			for (int row = first; row < first + dim; ++row)
+				if (obs(row) != 0.0)
+					throw std::invalid_argument(describeObservationRow(*fData, row) + " belongs to a RADI and has no observed value: it must stay 0");
 	});
 	for (const auto &pt : fData->getPoints())
 	{
 		if (!pt.hasPointSigma())
 			continue;
 		const pointSigmaData &ptSigma = pt.getPointSigmaData();
-		if (ptSigma.fRelObsIdx.empty())
-			continue;
-		// the observed position rotMat prov + fObsOffset, as for OBSXYZ the coordinates themselves
-		const Eigen::Vector3d observed = ptSigma.fRotMat * pointSigmaData::calcProvisionalVector(pt, fData.get()) + ptSigma.fObsOffset;
-		for (int i = 0; i < static_cast<int>(ptSigma.fRelObsIdx.size()); ++i)
-		{
-			mapped[ptSigma.firstObsIdx + i] = true;
-			obs(ptSigma.firstObsIdx + i) = observed(ptSigma.fRelObsIdx[i]);
-		}
+		if (!ptSigma.fRelObsIdx.empty())
+			std::fill_n(mapped.begin() + ptSigma.firstObsIdx, ptSigma.fRelObsIdx.size(), true);
 	}
 	for (int row = 0; row < nbObs; ++row)
+	{
 		if (!mapped[row])
 			throw std::logic_error(describeObservationRow(*fData, row) + " belongs to no measurement");
-	return obs;
-}
-
-void TLSEvaluator::setObservations(const Eigen::VectorXd &obs)
-{
-	if (obs.size() != fData->fUEOIndices.OIndex)
-		throw std::runtime_error("observation vector has wrong dimension, expected: " + std::to_string(fData->fUEOIndices.OIndex) + ", actual: " + std::to_string(obs.size()));
-	// check every row before changing a measurement
-	const Eigen::VectorXd current = getObservations();
-	for (int row = 0; row < obs.size(); ++row)
-	{
-		if (std::isnan(current(row)) && !std::isnan(obs(row)))
-			throw std::invalid_argument(describeObservationRow(*fData, row) + " belongs to a RADI and has no observed value: it must stay NaN");
-		if (!std::isnan(current(row)) && !std::isfinite(obs(row)))
+		if (!std::isfinite(obs(row)))
 			throw std::invalid_argument(describeObservationRow(*fData, row) + " must be finite");
 	}
 	isUptoDate = false;

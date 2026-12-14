@@ -173,6 +173,27 @@ void TLSInputMatricesFiller::initMatriceDimension(const TLGCData &projData, TLSI
 		throw std::runtime_error("Observation index in LS matrices is null.");
 
 	matrices->initMatrices(projData.fUEOIndices);
+	fCalcMeasVector.setZero(projData.fUEOIndices.EIndex);
+	fObsVector.setZero(projData.fUEOIndices.EIndex);
+}
+
+bool TLSInputMatricesFiller::setObservationRow(TLSInputMatrices *matrices, MatrixIndex row, TReal calcMeas, TReal obs, TReal reference)
+{
+	if (!matrices->setMisclosureVectorElement(row, calcMeas - obs))
+		return false;
+	fCalcMeasVector(row) = reference + calcMeas;
+	fObsVector(row) = reference + obs;
+	return true;
+}
+
+bool TLSInputMatricesFiller::setAngleObservationRow(TLSInputMatrices *matrices, MatrixIndex row, const TAngle &calcMeas, const TAngle &obs)
+{
+	const TReal misclosure = (calcMeas - obs).getRadiansValue();
+	if (!matrices->setMisclosureVectorElement(row, misclosure))
+		return false;
+	fObsVector(row) = obs.getRadiansValue();
+	fCalcMeasVector(row) = fObsVector(row) + misclosure;
+	return true;
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -227,7 +248,7 @@ void TLSInputMatricesFiller::addSpaDistContributions(std::list<TLINE> &distMeas,
 		}
 
 		// Set Misclosure vector
-		isProcessOK = isProcessOK && matrices->setMisclosureVectorElement(eqIdx, -1.0 * (meas->getDistance() - contributions.fCalcMeas));
+		isProcessOK = isProcessOK && setObservationRow(matrices, eqIdx, contributions.fCalcMeas, meas->getDistance());
 
 		// Add weight unknown matrix element
 		if (contributions.fObsVariance < nullLimit)
@@ -280,7 +301,7 @@ void TLSInputMatricesFiller::addSpaDistContributionsFrame(std::list<TLINE> &dist
 		}
 
 		// Set Misclosure vector
-		isProcessOK = isProcessOK && matrices->setMisclosureVectorElement(eqIdx, -1.0 * (meas->getDistance() - contributions.fCalcMeas));
+		isProcessOK = isProcessOK && setObservationRow(matrices, eqIdx, contributions.fCalcMeas, meas->getDistance());
 
 		// Add weight unknown matrix element
 		if (contributions.fObsVariance < nullLimit)
@@ -340,7 +361,7 @@ void TLSInputMatricesFiller::addHorAngContributions(std::shared_ptr<TTSTN::TROM>
 		}
 
 		// Add Misclosure vector's contribution
-		isProcessOK = isProcessOK && matrices->setMisclosureVectorElement(eqIdx, -1.0 * (meas->getAngle() - contributions.fCalcMeas).getRadiansValue());
+		isProcessOK = isProcessOK && setAngleObservationRow(matrices, eqIdx, contributions.fCalcMeas, meas->getAngle());
 
 		// Add weight unknown matrix element
 		if (contributions.fObsVariance < nullLimit)
@@ -389,7 +410,7 @@ void TLSInputMatricesFiller::addHorAngContributionsFrame(std::shared_ptr<TTSTN::
 		}
 
 		// Add Misclosure vector's contribution
-		isProcessOK = isProcessOK && matrices->setMisclosureVectorElement(eqIdx, -1.0 * (meas->getAngle() - contributions.fCalcMeas).getRadiansValue());
+		isProcessOK = isProcessOK && setAngleObservationRow(matrices, eqIdx, contributions.fCalcMeas, meas->getAngle());
 
 		// Add weight unknown matrix element
 		if (contributions.fObsVariance < nullLimit)
@@ -449,7 +470,7 @@ void TLSInputMatricesFiller::addZenDistContributions(std::list<TZEND> &zendMeas,
 		}
 
 		// Add Misclosure vector values
-		isProcessOK = isProcessOK && matrices->setMisclosureVectorElement(eqIdx, -1.0 * (meas->getAngle() - contributions.fCalcMeas).getRadiansValue());
+		isProcessOK = isProcessOK && setAngleObservationRow(matrices, eqIdx, contributions.fCalcMeas, meas->getAngle());
 
 		// Add weight unknown matrix element
 		if (contributions.fObsVariance < nullLimit)
@@ -498,7 +519,7 @@ void TLSInputMatricesFiller::addZenDistContributionsFrame(std::list<TZEND> &zend
 		}
 
 		// Add Misclosure vector values
-		isProcessOK = isProcessOK && matrices->setMisclosureVectorElement(eqIdx, -1.0 * (meas->getAngle() - contributions.fCalcMeas).getRadiansValue());
+		isProcessOK = isProcessOK && setAngleObservationRow(matrices, eqIdx, contributions.fCalcMeas, meas->getAngle());
 
 		// Add weight unknown matrix element
 		if (contributions.fObsVariance < nullLimit)
@@ -558,7 +579,7 @@ void TLSInputMatricesFiller::addHorDistContributions(std::list<TLINE> &dhorMeas,
 		}
 
 		// Set Misclosure vector
-		isProcessOK = isProcessOK && matrices->setMisclosureVectorElement(eqIdx, -1.0 * (meas->getDistance() - contributions.fCalcMeas));
+		isProcessOK = isProcessOK && setObservationRow(matrices, eqIdx, contributions.fCalcMeas, meas->getDistance());
 
 		if (contributions.fObsVariance < nullLimit)
 			throw std::runtime_error("Error when filling Horizontal distance contribution, variance is zero or too small, can not set weight matrix element.");
@@ -617,7 +638,7 @@ void TLSInputMatricesFiller::addECTHContributions(std::shared_ptr<TTSTN::TROM> r
 		}
 
 		// Set Misclosure vector
-		isProcessOK = isProcessOK && matrices->setMisclosureVectorElement(eqIdx, -1.0 * (meas.getDistance() - contributions.fCalcMeas));
+		isProcessOK = isProcessOK && setObservationRow(matrices, eqIdx, contributions.fCalcMeas, meas.getDistance());
 
 		// Add weight unknown matrix element
 		if (contributions.fObsVariance < nullLimit)
@@ -677,7 +698,7 @@ void TLSInputMatricesFiller::addECDIRContributions(std::shared_ptr<TTSTN::TROM> 
 		}
 
 		// Set Misclosure vector
-		isProcessOK = isProcessOK && matrices->setMisclosureVectorElement(eqIdx, -1.0 * (meas.getDistance() - contributions.fCalcMeas));
+		isProcessOK = isProcessOK && setObservationRow(matrices, eqIdx, contributions.fCalcMeas, meas.getDistance());
 
 		// Add weight unknown matrix element
 		if (contributions.fObsVariance < nullLimit)
@@ -741,7 +762,7 @@ void TLSInputMatricesFiller::addLevelStContributions(TLEVEL &levelSt, TLSInputMa
 			isProcessOK = isProcessOK && matrices->addFirstDgnMtrxElement(eqIdx, levelSt.instrument.collAngleAdjustable->getFirstUidx(), contributions.fCollAngleContrib);
 
 		// Set Misclosure vector
-		isProcessOK = isProcessOK && matrices->setMisclosureVectorElement(eqIdx, -1.0 * (itDLEV->getDistance() - contributions.fCalcMeas));
+		isProcessOK = isProcessOK && setObservationRow(matrices, eqIdx, contributions.fCalcMeas, itDLEV->getDistance());
 
 		if (contributions.fObsVariance < nullLimit)
 			throw std::runtime_error("Error when filling DLEV contribution, variance is zero or too small, can not set weight matrix element.");
@@ -792,7 +813,7 @@ void TLSInputMatricesFiller::addLevelStContributions(TLEVEL &levelSt, TLSInputMa
 			}
 
 			// Set Misclosure vector
-			isProcessOK = isProcessOK && matrices->setMisclosureVectorElement(eqIdxHd, -1.0 * (itDLEV->dhor->getDistance() - contributionsDHOR.fCalcMeas));
+			isProcessOK = isProcessOK && setObservationRow(matrices, eqIdxHd, contributionsDHOR.fCalcMeas, itDLEV->dhor->getDistance());
 
 			if (contributions.fObsVariance < nullLimit)
 				throw std::runtime_error("Error when filling DLEV:DHOR contribution, variance is zero or too small, can not set weight matrix element.");
@@ -855,7 +876,7 @@ void TLSInputMatricesFiller::addORIEContributions(TORIEROM &orieROM, TLSInputMat
 		}
 
 		// Add Misclosure vector's contribution
-		isProcessOK = isProcessOK && matrices->setMisclosureVectorElement(eqIdx, -1.0 * (meas.getAngle() - contributions.fCalcMeas).getRadiansValue());
+		isProcessOK = isProcessOK && setAngleObservationRow(matrices, eqIdx, contributions.fCalcMeas, meas.getAngle());
 
 		// Add weight unknown matrix element
 		if (contributions.fObsVariance < nullLimit)
@@ -904,7 +925,7 @@ void TLSInputMatricesFiller::addECHOContributions(TECHOROM &echoROM, TLSInputMat
 		isProcessOK = isProcessOK && matrices->addFirstDgnMtrxElement(eqIdx, echoROM.fMeasuredPlane->getRefPtDistUnknIndex(), contributions.fRefPtDistContrib);
 
 		// Set Misclosure vector
-		isProcessOK = isProcessOK && matrices->setMisclosureVectorElement(eqIdx, -1.0 * (itECHO->getDistance() - contributions.fCalcMeas));
+		isProcessOK = isProcessOK && setObservationRow(matrices, eqIdx, contributions.fCalcMeas, itECHO->getDistance());
 
 		if (contributions.fObsVariance < nullLimit)
 			throw std::runtime_error("Error when filling ECHO contribution, variance is zero or too small, can not set weight matrix element.");
@@ -957,7 +978,7 @@ void TLSInputMatricesFiller::addECVEContributions(TECVEROM &ecveROM, TLSInputMat
 		}
 
 		// Set Misclosure vector
-		isProcessOK = isProcessOK && matrices->setMisclosureVectorElement(eqIdx, -1.0 * (itECVE->getDistance() - contributions.fCalcMeas));
+		isProcessOK = isProcessOK && setObservationRow(matrices, eqIdx, contributions.fCalcMeas, itECVE->getDistance());
 
 		if (contributions.fObsVariance < nullLimit)
 			throw std::runtime_error("Error when filling ECVE contribution, variance is zero or too small, can not set weight matrix element.");
@@ -1019,7 +1040,7 @@ void TLSInputMatricesFiller::addECSPContributions(TECSPROM &ecspRom, TLSInputMat
 		}
 
 		// Set Misclosure vector
-		isProcessOK = isProcessOK && matrices->setMisclosureVectorElement(eqIdx, -1.0 * (itECSP.getDistance() - contributions.fCalcMeas));
+		isProcessOK = isProcessOK && setObservationRow(matrices, eqIdx, contributions.fCalcMeas, itECSP.getDistance());
 
 		// Add weight unknown matrix element
 		if (contributions.fObsVariance < nullLimit)
@@ -1079,7 +1100,7 @@ void TLSInputMatricesFiller::addDSPTContribution(std::list<TDSPT> &dsptMeas, con
 		}
 
 		// Set Misclosure vector
-		isProcessOK = isProcessOK && matrices->setMisclosureVectorElement(eqIdx, -1.0 * (meas->getDistance() - contributions.fCalcMeas));
+		isProcessOK = isProcessOK && setObservationRow(matrices, eqIdx, contributions.fCalcMeas, meas->getDistance());
 
 		// Add weight unknown matrix element
 		if (contributions.fObsVariance < nullLimit)
@@ -1132,7 +1153,7 @@ void TLSInputMatricesFiller::addDVERContribution(const std::list<TDVER> &dverMea
 		}
 
 		// Set Misclosure vector
-		isProcessOK = isProcessOK && matrices->setMisclosureVectorElement(eqIdx, -1.0 * (meas->getDistance() - contributions.fCalcMeas));
+		isProcessOK = isProcessOK && setObservationRow(matrices, eqIdx, contributions.fCalcMeas, meas->getDistance());
 
 		// Add weight unknown matrix element
 		if (contributions.fObsVariance < nullLimit)
@@ -1181,7 +1202,7 @@ void TLSInputMatricesFiller::addPDORContributions(const TPdorObs &pdorObs, TLSIn
 
 	// Add Misclosure vector's contribution
 	// GKA (26/09/2019) : change of definition to a bearing, changes also made in TContributionsGenerator.cpp
-	isProcessOK = isProcessOK && matrices->setMisclosureVectorElement(eqIdx, contributions.calcmeas);
+	isProcessOK = isProcessOK && setObservationRow(matrices, eqIdx, contributions.calcmeas, pdorObs.getBearing().getRadiansValue());
 
 	// Add weight unknown matrix element
 	if (pdorObs.getSigma() < nullLimit)
@@ -1228,8 +1249,8 @@ void TLSInputMatricesFiller::addRADIContributions(const std::list<TRADI> &radiMe
 				isProcessOK = isProcessOK && addTransformationContribution(itTgTransform->first, itTgTransform->second, eqIdx, matrices);
 		}
 
-		// Set Misclosure vector
-		isProcessOK = isProcessOK && matrices->setMisclosureVectorElement(eqIdx, -1.0 * (contributions.calcmeas));
+		// Set Misclosure vector: the offset from the line, a RADI has no observed value
+		isProcessOK = isProcessOK && setObservationRow(matrices, eqIdx, contributions.calcmeas, 0.0);
 
 		// Add weight matrix element
 		if (pow2(meas->getObservedStDev()) < nullLimit)
@@ -1280,8 +1301,9 @@ void TLSInputMatricesFiller::addOBSXYZContributions(const std::list<TOBSXYZ> &ob
 		}
 
 		// Set Misclosure vector
+		const Eigen::VectorXd obsVector = meas->getObsVector();
 		for (int i = 0; i < 3; i++)
-			isProcessOK = isProcessOK && matrices->setMisclosureVectorElement(firstEqIdx + i, contributions.fMisclosureVector[i]);
+			isProcessOK = isProcessOK && setObservationRow(matrices, firstEqIdx + i, contributions.fCalcMeas[i], obsVector(i));
 
 		// Add weight matrix element
 		if (pow2(meas->getXObservedStDev()) < nullLimit)
@@ -1352,7 +1374,7 @@ void TLSInputMatricesFiller::addINCLContributionsHelper(TROM &rom, TMeasList &me
 		}
 
 		// Set Misclosure vector
-		isProcessOK = isProcessOK && matrices->setMisclosureVectorElement(eqIdx, -1.0 * (meas.getAngle() - contributions.fCalcMeas));
+		isProcessOK = isProcessOK && setAngleObservationRow(matrices, eqIdx, contributions.fCalcMeas, meas.getAngle());
 
 		// Add weight unknown matrix element
 		if (contributions.fObsVariance < nullLimit)
@@ -1436,7 +1458,7 @@ void TLSInputMatricesFiller::addECWSContributions(TECWSROM &ecwsROM, TLSInputMat
 		isProcessOK = isProcessOK && matrices->addFirstDgnMtrxElement(eqIdx, ecwsROM.fMeasuredWSHeight->getFirstUidx(), contributions.fWSContrib);
 
 		// Set Misclosure vector
-		isProcessOK = isProcessOK && matrices->setMisclosureVectorElement(eqIdx, -1.0 * (itECWS->getDistance() - contributions.fCalcMeas));
+		isProcessOK = isProcessOK && setObservationRow(matrices, eqIdx, contributions.fCalcMeas, itECWS->getDistance());
 
 		// Add weight unknown matrix element
 		if (contributions.fObsVariance < nullLimit)
@@ -1492,8 +1514,8 @@ void TLSInputMatricesFiller::addECWIContributions(TECWIROM &ecwiROM, TLSInputMat
 		}
 
 		// Setting the misclosure vector elements
-		isProcessOK &= matrices->setMisclosureVectorElement(firstEqIdx, -1.0 * (itECWI->getDistance(EECWIDistances::kX) - contributions.fCalcMeas[0]))
-			&& matrices->setMisclosureVectorElement(firstEqIdx + 1, -1.0 * (itECWI->getDistance(EECWIDistances::kZ) - contributions.fCalcMeas[1]));
+		isProcessOK &= setObservationRow(matrices, firstEqIdx, contributions.fCalcMeas[0], itECWI->getDistance(EECWIDistances::kX))
+			&& setObservationRow(matrices, firstEqIdx + 1, contributions.fCalcMeas[1], itECWI->getDistance(EECWIDistances::kZ));
 
 		// Adding controbution to the wire Bearing angle (always variable)
 		isProcessOK &= matrices->addFirstDgnMtrxElement(firstEqIdx, ecwiROM.fWireBearing->getFirstUidx(), contributions.fBearingWireContrib[0])
@@ -1606,9 +1628,9 @@ void TLSInputMatricesFiller::addPLR3DContributions(std::shared_ptr<TTSTN::TROM> 
 		}
 
 		// Setting the misclosure vector elements
-		isProcessOK = isProcessOK && matrices->setMisclosureVectorElement(firstEqIdx + 0, (TAngle(contributions.fCalcMeas[0]) - meas->getAngle(kANGL)).getRadiansValue());
-		isProcessOK = isProcessOK && matrices->setMisclosureVectorElement(firstEqIdx + 1, (TAngle(contributions.fCalcMeas[1]) - meas->getAngle(kZEND)).getRadiansValue());
-		isProcessOK = isProcessOK && matrices->setMisclosureVectorElement(firstEqIdx + 2, contributions.fCalcMeas[2] - meas->getDistance().getMetresValue());
+		isProcessOK = isProcessOK && setAngleObservationRow(matrices, firstEqIdx + 0, TAngle(contributions.fCalcMeas[0]), meas->getAngle(kANGL));
+		isProcessOK = isProcessOK && setAngleObservationRow(matrices, firstEqIdx + 1, TAngle(contributions.fCalcMeas[1]), meas->getAngle(kZEND));
+		isProcessOK = isProcessOK && setObservationRow(matrices, firstEqIdx + 2, contributions.fCalcMeas[2], meas->getDistance().getMetresValue());
 
 		// Add weight unknown matrix element
 		if (contributions.fObsVariance[0] < nullLimit || contributions.fObsVariance[1] < nullLimit || contributions.fObsVariance[2] < nullLimit)
@@ -1710,9 +1732,9 @@ void TLSInputMatricesFiller::addUVDContribution(TCAM &camera, TLSInputMatrices *
 		// Setting the misclosure vector elements
 		TFreeVector obsVec = meas->getVectorValue();
 		TReal obsDistance = meas->getDistance().getMetresValue();
-		isProcessOK = isProcessOK && matrices->setMisclosureVectorElement(firstEqIdx, contributions.fCalcMeas[0] - obsVec.getX().getMetresValue());
-		isProcessOK = isProcessOK && matrices->setMisclosureVectorElement(firstEqIdx + 1, contributions.fCalcMeas[1] - obsVec.getY().getMetresValue());
-		isProcessOK = isProcessOK && matrices->setMisclosureVectorElement(firstEqIdx + 2, contributions.fCalcMeas[2] - obsDistance);
+		isProcessOK = isProcessOK && setObservationRow(matrices, firstEqIdx, contributions.fCalcMeas[0], obsVec.getX().getMetresValue());
+		isProcessOK = isProcessOK && setObservationRow(matrices, firstEqIdx + 1, contributions.fCalcMeas[1], obsVec.getY().getMetresValue());
+		isProcessOK = isProcessOK && setObservationRow(matrices, firstEqIdx + 2, contributions.fCalcMeas[2], obsDistance);
 
 		// Add weight unknown matrix element
 		if (contributions.fObsVariance[0] < nullLimit || contributions.fObsVariance[1] < nullLimit || contributions.fObsVariance[2] < nullLimit)
@@ -1779,8 +1801,8 @@ void TLSInputMatricesFiller::addUVECContribution(TCAM &camera, TLSInputMatrices 
 
 		// Setting the misclosure vector elements
 		TFreeVector obsVal = meas->getVectorValue();
-		isProcessOK = isProcessOK && matrices->setMisclosureVectorElement(firstEqIdx, contributions.fCalcMeas[0] - obsVal.getX().getMetresValue());
-		isProcessOK = isProcessOK && matrices->setMisclosureVectorElement(firstEqIdx + 1, contributions.fCalcMeas[1] - obsVal.getY().getMetresValue());
+		isProcessOK = isProcessOK && setObservationRow(matrices, firstEqIdx, contributions.fCalcMeas[0], obsVal.getX().getMetresValue());
+		isProcessOK = isProcessOK && setObservationRow(matrices, firstEqIdx + 1, contributions.fCalcMeas[1], obsVal.getY().getMetresValue());
 
 		// Add weight unknown matrix element
 		if (contributions.fObsVariance[0] < nullLimit || contributions.fObsVariance[1] < nullLimit)
@@ -1891,7 +1913,8 @@ bool TLSInputMatricesFiller::fillParameterWeights(TLGCData *projData, TLSInputMa
 					if (!pt.isCoordinateFixed(colIdx))
 						matrices->addFirstDgnMtrxElement(obsIdx, pt.getCoordinateUnknIndex(colIdx), ptSigma.fRotMat(relRowIdx, colIdx));
 				}
-				isProcessOK &= matrices->setMisclosureVectorElement(obsIdx, contribution.misclosure(relRowIdx));
+				// calculated and observed offset from the provisional position, stored as coordinates in the rotated space
+				isProcessOK &= setObservationRow(matrices, obsIdx, contribution.calcOffset(relRowIdx), ptSigma.fObsOffset(relRowIdx), contribution.rotProvisional(relRowIdx));
 				obsIdx++;
 			}
 
@@ -1903,7 +1926,7 @@ bool TLSInputMatricesFiller::fillParameterWeights(TLGCData *projData, TLSInputMa
 					if (!pt.isCoordinateFixed(colIdx))
 						matrices->addCnstrFirstDgnMtrxElement(cIdx, pt.getCoordinateUnknIndex(colIdx), ptSigma.fRotMat(relRowIdx, colIdx));
 				}
-				isProcessOK &= matrices->setCnstrMisclosureVectorElement(cIdx, contribution.misclosure(relRowIdx));
+				isProcessOK &= matrices->setCnstrMisclosureVectorElement(cIdx, contribution.calcOffset(relRowIdx) - ptSigma.fObsOffset(relRowIdx));
 				cIdx++;
 			}
 		}

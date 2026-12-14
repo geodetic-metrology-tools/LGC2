@@ -501,6 +501,9 @@ A 1 2 3 1 1 1
 
 def test_observations_get():
     ev = pyLGC.Evaluator(CHAIN_FILE)
+    with pytest.raises(RuntimeError, match="evaluate"):
+        ev.getObservations()
+    ev.evaluate()
     L = ev.getObservations()
     # the ten DVER of the chain, all 0
     assert len(L) == ev.getProblemDimensions().OIndex == 10
@@ -530,6 +533,7 @@ def test_solve_uses_observations():
         assert abs(ev.getPoint(f"P{k}").getEstVector()[2] - k * 1e-3) < 1e-12
     # the covariances do not depend on the observations
     assert abs(ev.getPointCovariance("P10")[2, 2] - 10e-6) < 1e-15
+    ev.evaluate()
     ev.setObservations(ev.getObservations())
     with pytest.raises(RuntimeError, match="solve"):
         ev.getPointCovariance("P10")
@@ -559,6 +563,7 @@ def test_observations_point_with_sigma(tmp_path):
     path = tmp_path / "pointSigma.lgc2"
     path.write_text(POINT_SIGMA_INPUT)
     ev = pyLGC.Evaluator(str(path))
+    ev.evaluate()
     L = ev.getObservations()
     # OBSXYZ first, then the point with sigma, observed at its provisional coordinates
     assert norm(L - [1.0, 2.0, 3.0, 1.0, 2.0, 3.0], np.inf) == 0.0

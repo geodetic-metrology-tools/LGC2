@@ -412,8 +412,6 @@ struct OBSXYZContrib
 
 	/// Vector of contributions in pairs with transformations, which are used to transform the observed point into the observation frame.
 	TransformationContrib3DVector fTgTransformContrib;
-
-	TFreeVector fMisclosureVector; //!< Misclosure vector of the First, Second and Third equation respectively.
 };
 
 struct DistMeasContribFrame
@@ -540,7 +538,9 @@ struct LIBRPointGroupContrib
 
 struct pointSigmaContrib
 {
-	// misclosure is the (rotated) offset, the only contribution that needs to be calculated, all other data (derivatives, weights..) does not change during the iterations
-	Eigen::Vector3d misclosure;
+	// calculated offset rotMat (est - prov) in the rotated space, the only contribution that changes during the iterations (derivatives, weights.. do not)
+	Eigen::Vector3d calcOffset;
+	// provisional position rotMat prov in the rotated space
+	Eigen::Vector3d rotProvisional;
 };
 #endif

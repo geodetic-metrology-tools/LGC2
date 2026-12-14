@@ -76,6 +76,7 @@ struct pointSigmaData
 	static Eigen::Vector3d calcProvisionalVector(const LGCAdjustablePoint &pt, const TLGCData *fData);
 	// rotMat (est - prov)
 	Eigen::Vector3d calcRotOffset(const LGCAdjustablePoint &pt, const TLGCData *fData) const;
+	Eigen::Vector3d calcRotOffset(const LGCAdjustablePoint &pt, const Eigen::Vector3d &provisional) const;
 	// observed position prov + rotMat^T fObsOffset, in the coordinate system of the provisional value
 	TPositionVector calcObservedPosition(const LGCAdjustablePoint &pt, const TLGCData *fData) const;
 

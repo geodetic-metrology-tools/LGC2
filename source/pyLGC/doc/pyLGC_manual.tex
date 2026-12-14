@@ -341,22 +341,21 @@ loaded from an LGC input file.
     and metres. As for \code{*OBSXYZ}, a point with sigma contributes
     its observed coordinates, rotated by its angles if given (CCS for a
     position given in 2D + H); for the input as read they are the
-    provisional coordinates. The rows of \code{*RADI} hold no observed
-    value and are \code{NaN}.
+    provisional coordinates. A \code{*RADI} has no observed value, its
+    row is 0. Requires a preceding \code{evaluate()}.
 
 \item[\code{setObservations(L)}]
     Set the observation vector; \code{solve()} and \code{evaluate()}
-    then use it. A row that is \code{NaN} in the vector returned by
-    \code{getObservations()} must stay \code{NaN}, all other rows must
+    then use it. The row of a \code{*RADI} must stay 0, all rows must
     be finite; otherwise \code{RuntimeError} is raised and nothing
     changes. A new \code{evaluate()} is required before the getters
     return valid results.
 
 \item[\code{getCalcMeas() -> numpy.ndarray}]
-    Return the calculated measurements $f(x_k) = L + W \in
-    \mathbb{R}^{n_L}$ at the evaluated parameters, in radians and
-    metres, in the order of \code{getObservations()}; \code{NaN} where
-    \code{getObservations()} is \code{NaN}. Requires a preceding
+    Return the calculated measurements $f(x_k) \in \mathbb{R}^{n_L}$
+    at the evaluated parameters, in radians and metres, in the order of
+    \code{getObservations()}, so that $W = f(x_k) - L$. An angle is
+    given on the branch of its observation. Requires a preceding
     \code{evaluate()}.
 \end{description}
 

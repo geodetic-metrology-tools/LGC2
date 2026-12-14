@@ -381,6 +381,11 @@ TPositionVector pointSigmaData::calcObservedPosition(const LGCAdjustablePoint &p
 
 Eigen::Vector3d pointSigmaData::calcRotOffset(const LGCAdjustablePoint &pt, const TLGCData *fData) const
 {
+	return calcRotOffset(pt, calcProvisionalVector(pt, fData));
+}
+
+Eigen::Vector3d pointSigmaData::calcRotOffset(const LGCAdjustablePoint &pt, const Eigen::Vector3d &provisional) const
+{
 	Eigen::Vector3d estValVect = pt.getEstimatedValue().toRealVector();
-	return fRotMat * (estValVect - calcProvisionalVector(pt, fData));
+	return fRotMat * (estValVect - provisional);
 }

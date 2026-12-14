@@ -156,28 +156,23 @@ void object::test<4>()
 		const Eigen::VectorXd L0 = ev.getObservations();
 		ensure_equals(msg("one value per observation row").c_str(), static_cast<int>(L0.size()), static_cast<int>(ev.getIndices().OIndex));
 		const Eigen::VectorXd F0 = ev.getCalcMeas();
-		ensure(msg("calcMeas is NaN exactly where L is NaN").c_str(), (F0.array().isNaN() == L0.array().isNaN()).all());
 		ensure(msg("the input holds observations").c_str(), L0.size() > 0);
+		ensure(msg("L and calcMeas are finite").c_str(), L0.allFinite() && F0.allFinite());
+		ensure(msg("W = calcMeas - L in every row").c_str(), (F0 - L0 - W0).cwiseAbs().maxCoeff() < 1e-12);
 
-		// a different change in every row; the NaN rows have no observed value and stay NaN
+		// a different change in every row; a RADI has no observed value, its row stays 0
 		Eigen::VectorXd e = Eigen::VectorXd::LinSpaced(L0.size(), 1e-6, 1e-6 * L0.size());
-		int nbNaN = 0;
-		for (int row = 0; row < L0.size(); ++row)
-			if (std::isnan(L0(row)))
-			{
-				e(row) = 0.0;
-				++nbNaN;
-			}
 		if (types == "RADI")
-			ensure(msg("rows without observed value are NaN").c_str(), nbNaN > 0);
-		else
-			ensure_equals(msg("every row holds an observed value").c_str(), nbNaN, 0);
+		{
+			ensure(msg("the rows without observed value are 0").c_str(), L0.cwiseAbs().maxCoeff() == 0.0);
+			e.setZero();
+		}
 
 		ev.setObservations(L0 + e);
 		ensure(msg("evaluate after setObservations").c_str(), ev.evaluate());
+		ensure(msg("every row reads back the value set").c_str(), (ev.getObservations() - L0 - e).cwiseAbs().maxCoeff() < 1e-12);
 		ensure(msg("the misclosure changes by -e").c_str(), (ev.getMisclosure() - W0 + e).cwiseAbs().maxCoeff() < 1e-10);
-		const Eigen::VectorXd dF = (ev.getCalcMeas() - F0).unaryExpr([](double v) { return std::isnan(v) ? 0.0 : v; });
-		ensure(msg("calcMeas does not depend on the observations").c_str(), dF.cwiseAbs().maxCoeff() < 1e-10);
+		ensure(msg("calcMeas does not depend on the observations").c_str(), (ev.getCalcMeas() - F0).cwiseAbs().maxCoeff() < 1e-10);
 
 		ev.setObservations(L0);
 		ev.evaluate();
@@ -226,8 +221,8 @@ void object::test<5>()
 	radi.evaluate();
 	const Eigen::VectorXd radiW0 = radi.getMisclosure();
 	Eigen::VectorXd obs = radi.getObservations();
-	ensure("The RADI row is NaN.", obs.size() == 1 && std::isnan(obs(0)));
-	obs(0) = 0.0;
+	ensure("The RADI row is 0.", obs.size() == 1 && obs(0) == 0.0);
+	obs(0) = 1e-3;
 	ensure("A value for a RADI is refused.", refused(radi, obs));
 	ensure("The refused vector changes nothing.", radi.evaluate() && (radi.getMisclosure() - radiW0).cwiseAbs().maxCoeff() == 0.0);
 

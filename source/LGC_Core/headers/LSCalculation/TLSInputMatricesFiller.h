@@ -60,6 +60,11 @@ public:
 	*/
 	bool fillMatrices(TLGCData *projData, TLSInputMatrices *matrices);
 
+	/// Calculated measurements F(x) of the last fill, one per observation row.
+	const Eigen::VectorXd &getCalcMeasVctr() const { return fCalcMeasVector; }
+	/// Observations L of the last fill, one per observation row. The misclosure is W = F(x) - L.
+	const Eigen::VectorXd &getObsVctr() const { return fObsVector; }
+
 private:
 	/// Default constructor: not implemented
 	TLSInputMatricesFiller();
@@ -74,8 +79,18 @@ private:
 	/// Point transformation used to calculate the contribution generators
 	TPointTransformer fPointTransformer;
 
+	/// Calculated measurements and observations of the last fill
+	Eigen::VectorXd fCalcMeasVector;
+	Eigen::VectorXd fObsVector;
+
 	/// Initialise the dimensions of the input matrices from the project data.
 	void initMatriceDimension(const TLGCData &projData, TLSInputMatrices *matrices);
+
+	/// Stores the calculated measurement and the observation of a row and sets its misclosure calcMeas - obs.
+	/// Both values are given relative to reference, which keeps the precision of the difference of two coordinates.
+	bool setObservationRow(TLSInputMatrices *matrices, MatrixIndex row, TReal calcMeas, TReal obs, TReal reference = 0.0);
+	/// Row of an angle: the misclosure is the angle difference calcMeas - obs, the calculated angle is stored on the branch of the observation.
+	bool setAngleObservationRow(TLSInputMatrices *matrices, MatrixIndex row, const TAngle &calcMeas, const TAngle &obs);
 
 	// fill in the parameter weight constraints
 	bool fillParameterWeights(TLGCData *projData, TLSInputMatrices *matrices);

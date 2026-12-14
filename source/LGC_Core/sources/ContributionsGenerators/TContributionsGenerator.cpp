@@ -1359,7 +1359,7 @@ PtOrientationContrib TContributionsGenerator::getPDORContrib(const TPdorObs &pdo
 	}
 
 	// When no bearing is set in th input file, one is set in TDataAnalyzer w.r.t provisional values
-	TReal calcmeas = (TAngle::aTan2((xRef - xFix), (yRef - yFix))) - pdorObs.getBearing().getRadiansValue();
+	TReal calcmeas = TAngle::aTan2((xRef - xFix), (yRef - yFix));
 
 	// Calculation of the contributions in the local instrument system
 	TReal a = (yRef - yFix) / powq(D, 2); // derivative w.r.t xFix
@@ -1395,7 +1395,7 @@ PtOrientationContrib TContributionsGenerator::getRADIContrib(const TRADI &radi)
 	TAngle bear = radi.getAngleCnstr() + radi.getConstAngle();
 
 	// gets calc value and sigma
-	TLength calcmeas = TLength(-LITERAL(1.0) * sinq(bear) * (ye - yp) + cosq(bear) * (xe - xp));
+	TLength calcmeas = TLength(sinq(bear) * (ye - yp) - cosq(bear) * (xe - xp));
 
 	// calculated contibutions in a local system
 	TReal a = -LITERAL(1.0) * cosq(bear); // xPt coefficient
@@ -1414,15 +1414,11 @@ PtOrientationContrib TContributionsGenerator::getRADIContrib(const TRADI &radi)
 OBSXYZContrib TContributionsGenerator::getOBSXYZContrib(const TOBSXYZ &OBSXYZ)
 {
 	TPositionVector obsPoint = OBSXYZ.station->getEstimatedValue(); // observed point in frame where point is defined
-	TPositionVector obs = OBSXYZ.obsValue; // observation value
 	const TLOR2LOR &obsPoint2ObsTrafo = fPointTransfo.getLORTransformation(OBSXYZ.station->getFrameTreePosition(), OBSXYZ.positionInTree); // Transform to frame from which the point is observed
 	obsPoint2ObsTrafo.transform(obsPoint);
 
 	Eigen::Vector3d obsVariance;
 	obsVariance << pow2q(OBSXYZ.getXObservedStDev()), pow2q(OBSXYZ.getYObservedStDev()), pow2q(OBSXYZ.getZObservedStDev());
-
-	// point transformed to observation frame minus observation (misclosure)
-	TFreeVector misclosure = obsPoint - obs;
 
 	// Contributions from the coordinates of the observed point
 	Point3DContrib coordContribObsPoint = {obsPoint2ObsTrafo.getPartialDerivativeWrtPosition()};
@@ -1437,7 +1433,7 @@ OBSXYZContrib TContributionsGenerator::getOBSXYZContrib(const TOBSXYZ &OBSXYZ)
 	fPointTransfo.setMLA(false);
 	addTransformationsContributions3D(obsPoint2ObsTrafo, OBSXYZ.station->getEstimatedValue(), unitX, unitY, unitZ, transfContributions);
 
-	return {obsPoint, obsVariance, coordContribObsPoint, transfContributions, misclosure};
+	return {obsPoint, obsVariance, coordContribObsPoint, transfContributions};
 }
 
 /*
@@ -2199,7 +2195,8 @@ pointSigmaContrib TContributionsGenerator::getPointSigmaContrib(LGCAdjustablePoi
 	// rotMat (est-prov) - obsOffset + V = 0
 	// rotMat (est-prov) is the calculated offset in the rotated space, obsOffset the observed one
 	const pointSigmaData &ptSigma = pt.getPointSigmaData();
-	return pointSigmaContrib({ptSigma.calcRotOffset(pt, data) - ptSigma.fObsOffset});
+	const Eigen::Vector3d provisional = pointSigmaData::calcProvisionalVector(pt, data);
+	return pointSigmaContrib({ptSigma.calcRotOffset(pt, provisional), ptSigma.fRotMat * provisional});
 }
 
 SagPairContrib TContributionsGenerator::getSagPairContrib(const TLGCSagConstraintPair &sagPair, const TLGCData &data)
