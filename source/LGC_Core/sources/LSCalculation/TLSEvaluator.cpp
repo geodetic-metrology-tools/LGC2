@@ -289,6 +289,8 @@ bool TLSEvaluator::tryLGCSolve(TVector &solution)
 {
 	bool success = false;
 	Behavior successCalculation;
+	// the solve moves the parameters, the evaluated matrices belong to the ones before it
+	isUptoDate = false;
 	TLSAlgorithm algo(*fData);
 	successCalculation = algo.run(*fData, 80);
 	if (successCalculation)

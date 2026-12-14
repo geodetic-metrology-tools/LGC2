@@ -65,7 +65,8 @@ extern "C"
 	PYLGC_API int lgcEvaluatorGetConstraintDesignMatrix(LGCEvaluator ev, int **outRows, int **outCols, double **outVals, int *outNnz, int *outNrows, int *outNcols);
 	PYLGC_API int lgcEvaluatorGetWeightMatrix(LGCEvaluator ev, int **outRows, int **outCols, double **outVals, int *outNnz, int *outNrows, int *outNcols);
 
-	/* Solve — returns 0 on success (-1 on error); outOk is 1 if solve converged. */
+	/* Solve — returns 0 on success (-1 on error); outOk is 1 if solve converged.
+	   The getters of the evaluation then require a new lgcEvaluatorEvaluate. */
 	PYLGC_API int lgcEvaluatorSolve(LGCEvaluator ev, int *outOk, double **outSolution, int *outLen);
 
 	/* Covariances of the last successful solve, unknowns in the order of the parameter vector. Dense matrices are returned

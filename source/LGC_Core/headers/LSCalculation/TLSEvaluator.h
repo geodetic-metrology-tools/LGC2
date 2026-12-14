@@ -53,7 +53,7 @@ public:
 	// compute finite differenc matrices, default finite difference step = 1e-6 (mainly used for testing)
 	Eigen::MatrixXd getFiniteDifferenceA(double finiteDiffEpsilon = 1e-6);
 
-	// this will attempt a normal LGC solve operation
+	// this will attempt a normal LGC solve operation; the getters of the evaluation then require a new evaluate()
 	bool tryLGCSolve(TVector &solution);
 
 	// covariances of the last successful tryLGCSolve, unknowns in the order of getEstParams();

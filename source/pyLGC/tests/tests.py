@@ -257,6 +257,37 @@ def test_getter_after_solve_requires_evaluate(ev):
     assert len(A[2]) > 0
 
 
+SOLVE_INPUT = """*TITR
+A fixed at height 0, B with the provisional height 0, DVER A B = Z(B) - Z(A) = 1
+*OLOC
+*APRI
+*INSTR
+*CALA
+A 0 0 0
+*VZ
+B 10 0 0
+*DVER 1
+A B 1
+*END
+"""
+
+
+def test_evaluate_after_solve_is_at_the_solution(tmp_path):
+    path = tmp_path / "solve.lgc2"
+    path.write_text(SOLVE_INPUT)
+    ev = pyLGC.Evaluator(str(path))
+    ev.evaluate()
+    # W = F(x) - L = 0 - 1 at the provisional height
+    assert abs(ev.getMisclosure()[0] + 1.0) < 1e-12
+    ok, solution = ev.solve()
+    assert ok and abs(solution[0] - 1.0) < 1e-9
+    with pytest.raises(RuntimeError, match="evaluate"):
+        ev.getMisclosure()
+    ev.evaluate()
+    # W = 1 - 1 at the solution
+    assert abs(ev.getMisclosure()[0]) < 1e-9
+
+
 def test_solve_then_set_solution_then_evaluate(ev):
     ok, sol = ev.solve()
     ev.setParameters(sol)

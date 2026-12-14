@@ -281,4 +281,47 @@ B 10.1 0.2 0.9 1 1 1
 	ensure("OBSXYZ at the shifted parameters", (F.segment<3>(xyzRow) - Eigen::Vector3d(10.1, 0.2, 1.3)).cwiseAbs().maxCoeff() < 1e-12);
 }
 
+template<>
+template<>
+void object::test<7>()
+{
+	set_test_name("Solve: the getters require a new evaluate, which evaluates at the solution");
+	// A fixed at height 0, B with the provisional height 0, DVER A B = Z(B) - Z(A) = 1:
+	// the misclosure W = F(x) - L is -1 at the provisional height and 0 at the solution Z(B) = 1
+	std::stringstream infiler(R"(*TITR
+solve
+*OLOC
+*APRI
+*INSTR
+*CALA
+A 0 0 0
+*VZ
+B 10 0 0
+*DVER 1
+A B 1
+*END
+)");
+	TLSEvaluator ev(infiler);
+	ensure("evaluate", ev.evaluate());
+	ensure("One observation.", ev.getMisclosure().size() == 1);
+	ensure_equals("Misclosure at the provisional height", ev.getMisclosure()(0), -1.0, 1e-12);
+
+	TVector solution;
+	ensure("solve", ev.tryLGCSolve(solution));
+	ensure("The unknown is the height of B.", solution.size() == 1);
+	ensure_equals("Height of B", solution(0), 1.0, 1e-9);
+	bool refused = false;
+	try
+	{
+		ev.getMisclosure();
+	}
+	catch (const std::logic_error &)
+	{
+		refused = true;
+	}
+	ensure("After the solve the getters require a new evaluate.", refused);
+	ensure("evaluate after the solve", ev.evaluate());
+	ensure_equals("Misclosure at the solution", ev.getMisclosure()(0), 0.0, 1e-9);
+}
+
 }; // namespace tut
