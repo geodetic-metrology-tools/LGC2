@@ -13,6 +13,19 @@
 
 namespace
 {
+/// Looks up the entry (r, c) of the stored matrix Q, false if its pattern does not hold it
+bool storedEntry(const TSparseMatrix &Q, int r, int c, double &value)
+{
+	const auto *inner = Q.innerIndexPtr();
+	const auto *begin = inner + Q.outerIndexPtr()[c];
+	const auto *end = Q.innerNonZeroPtr() ? begin + Q.innerNonZeroPtr()[c] : inner + Q.outerIndexPtr()[c + 1];
+	const auto *found = std::lower_bound(begin, end, r);
+	if (found == end || *found != r)
+		return false;
+	value = Q.valuePtr()[found - inner];
+	return true;
+}
+
 /// True if the stored matrix Q has an entry (r, c) for every pair of unknowns that J depends on
 bool storedPatternCovers(const TSparseMatrix &Q, const TSparseMatrix &J)
 {
@@ -374,6 +387,57 @@ TDenseMatrix TLGCData::propagateCovariance(const TSparseMatrix &J) const
 	// Q * J^T (both column-major) visits only the columns of Q where J has non-zeros
 	const TSparseMatrix Jt = J.transpose();
 	return TDenseMatrix(J * (*fCovMat * Jt));
+}
+
+std::vector<TDenseMatrix> TLGCData::propagateCovarianceBlocks(const TSparseMatrix &J, int blockSize) const
+{
+	if (J.cols() != fCovMat->cols() || fCovMat->rows() != fCovMat->cols())
+		throw std::logic_error("Covariance propagation: " + std::to_string(J.cols()) + " unknowns given, the covariance matrix is " + std::to_string(fCovMat->rows())
+			+ " x " + std::to_string(fCovMat->cols()) + ".");
+	if (blockSize <= 0 || J.rows() % blockSize != 0)
+		throw std::logic_error("Covariance propagation: the " + std::to_string(J.rows()) + " rows of J are not a multiple of the block size " + std::to_string(blockSize) + ".");
+
+	typedef Eigen::SparseMatrix<double, Eigen::RowMajor> TRowMajorSparse;
+	const TRowMajorSparse Jr = J;
+	const int nbBlocks = static_cast<int>(J.rows()) / blockSize;
+	std::vector<TDenseMatrix> blocks(nbBlocks);
+	std::vector<int> providerBlocks;
+	std::vector<Eigen::Triplet<double>> providerRows;
+	for (int i = 0; i < nbBlocks; ++i)
+	{
+		// J_i * Qxx * J_i^T entry by entry from the stored covariance matrix
+		bool covered = true;
+		TDenseMatrix C = TDenseMatrix::Zero(blockSize, blockSize);
+		for (int a = 0; a < blockSize; ++a)
+			for (int b = 0; b < blockSize; ++b)
+				for (TRowMajorSparse::InnerIterator itA(Jr, i * blockSize + a); itA; ++itA)
+					for (TRowMajorSparse::InnerIterator itB(Jr, i * blockSize + b); itB; ++itB)
+					{
+						double q = 0.0;
+						if (itA.value() != 0.0 && itB.value() != 0.0 && !storedEntry(*fCovMat, static_cast<int>(itA.col()), static_cast<int>(itB.col()), q))
+							covered = false;
+						C(a, b) += itA.value() * q * itB.value();
+					}
+		if (covered || !fCovarProvider)
+		{
+			blocks[i] = C;
+			continue;
+		}
+		for (int k = 0; k < blockSize; ++k)
+			for (TRowMajorSparse::InnerIterator it(Jr, i * blockSize + k); it; ++it)
+				providerRows.emplace_back(static_cast<int>(providerBlocks.size()) * blockSize + k, static_cast<int>(it.col()), it.value());
+		providerBlocks.push_back(i);
+	}
+
+	if (!providerBlocks.empty())
+	{
+		TSparseMatrix Jp(static_cast<int>(providerBlocks.size()) * blockSize, J.cols());
+		Jp.setFromTriplets(providerRows.begin(), providerRows.end());
+		const auto solved = fCovarProvider->propagateBlocks(Jp, blockSize);
+		for (size_t k = 0; k < providerBlocks.size(); ++k)
+			blocks[providerBlocks[k]] = solved[k];
+	}
+	return blocks;
 }
 
 void TLGCData::reInitForSIMU()

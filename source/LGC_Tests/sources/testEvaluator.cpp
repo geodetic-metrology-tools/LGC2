@@ -363,4 +363,66 @@ Q 30 40 0 1 1 1
 	ensure_equals("P: X with the offset of Q set", solution(0), 10.0 - 0.001, 1e-10);
 }
 
+template<>
+template<>
+void object::test<9>()
+{
+	set_test_name("Relative covariances of several point pairs, in ROOT and in a turned frame");
+	// A in ROOT with an OBSXYZ of 1 mm on every axis, B in the frame F with an OBSXYZ of 2, 3 and 4 mm on the axes of F.
+	// F is turned by 100 gon about Z, so the X and Y axes of F are the Y and X axes of ROOT, up to the sign.
+	// The two points are independent: the covariance of B - A is the sum of their covariances.
+	std::stringstream infiler(R"(*TITR
+relative covariances
+*OLOC
+*APRI
+*INSTR
+*POIN
+A 0 0 0
+*OBSXYZ
+A 0 0 0 1 1 1
+*FRAME F 10 0 0 0 0 100 1
+*POIN
+B 1 2 3
+*OBSXYZ
+B 1 2 3 2 3 4
+*ENDFRAME
+*END
+)");
+	TLSEvaluator ev(infiler);
+	TVector solution;
+	ensure("solve", ev.tryLGCSolve(solution));
+
+	const auto maxDifference = [](const TDenseMatrix &C, double x, double y, double z) {
+		TDenseMatrix expected = TDenseMatrix::Zero(3, 3);
+		expected.diagonal() << x, y, z;
+		return (C - 1e-6 * expected).cwiseAbs().maxCoeff();
+	};
+	const std::vector<std::pair<std::string, std::string>> pairs{{"A", "B"}, {"B", "A"}, {"B", "B"}};
+	auto C = ev.getRelativeCovariances(pairs, {"ROOT"});
+	ensure_equals("one covariance per pair", C.size(), static_cast<size_t>(3));
+	ensure("A to B in ROOT: 1 + 9, 1 + 4 and 1 + 16 mm^2", maxDifference(C[0], 10.0, 5.0, 17.0) < 1e-15);
+	ensure("B to A in ROOT is the same", maxDifference(C[1], 10.0, 5.0, 17.0) < 1e-15);
+	ensure("B to B is zero", maxDifference(C[2], 0.0, 0.0, 0.0) < 1e-15);
+	ensure("equal to the single call", (C[0] - ev.getRelativeCovariance("A", "B", "ROOT")).cwiseAbs().maxCoeff() < 1e-18);
+
+	C = ev.getRelativeCovariances(pairs, {"F"});
+	ensure("A to B in F: 1 + 4, 1 + 9 and 1 + 16 mm^2", maxDifference(C[0], 5.0, 10.0, 17.0) < 1e-15);
+
+	C = ev.getRelativeCovariances(pairs, {"F", "ROOT", "F"});
+	ensure("one frame per pair: F", maxDifference(C[0], 5.0, 10.0, 17.0) < 1e-15);
+	ensure("one frame per pair: ROOT", maxDifference(C[1], 10.0, 5.0, 17.0) < 1e-15);
+
+	ensure("no pairs", ev.getRelativeCovariances({}, {"ROOT"}).empty());
+	bool refused = false;
+	try
+	{
+		ev.getRelativeCovariances(pairs, {"ROOT", "F"});
+	}
+	catch (const std::invalid_argument &)
+	{
+		refused = true;
+	}
+	ensure("Two frames for three pairs are refused.", refused);
+}
+
 }; // namespace tut

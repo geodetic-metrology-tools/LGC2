@@ -190,6 +190,9 @@ public:
 	// compute derivative of point transformed to destinationFrame with respect to all LGC variables
 	TSparseMatrix getPointDerivative(const TLGCData *projData, const LGCAdjustablePoint &point);
 
+	// appends the non-zeros of factor * getPointDerivative(projData, point) to triplets, in the rows firstRow to firstRow + 2
+	void addPointDerivative(const LGCAdjustablePoint &point, double factor, int firstRow, std::vector<Eigen::Triplet<double>> &triplets);
+
 	/// Returns Source Node, the node of the tree from which is transformed.
 	inline TDataTreeIterator getFromNode() const { return fFromNode; };
 

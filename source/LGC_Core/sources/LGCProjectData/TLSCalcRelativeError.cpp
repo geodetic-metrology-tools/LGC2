@@ -119,6 +119,21 @@ void TLSCalcRelativeErrorPoint::setSigmaZ(TLength sz)
 
 TSparseMatrix TLSCalcRelativeErrorPoint::differenceDerivative(const TLGCData *projData, const std::string &pt1, const std::string &pt2, const std::string &destFrame, TVector &diff)
 {
+	std::vector<Eigen::Triplet<double>> triplets;
+	addDifferenceDerivative(projData, pt1, pt2, destFrame, 0, triplets, diff);
+	TSparseMatrix derivative(3, projData->fUEOIndices.UIndex);
+	derivative.setFromTriplets(triplets.begin(), triplets.end());
+	return derivative;
+}
+
+void TLSCalcRelativeErrorPoint::addDifferenceDerivative(const TLGCData *projData,
+	const std::string &pt1,
+	const std::string &pt2,
+	const std::string &destFrame,
+	int firstRow,
+	std::vector<Eigen::Triplet<double>> &triplets,
+	TVector &diff)
+{
 	TDataTreeIterator destFrameIt = projData->locateNode(destFrame);
 	const LGCAdjustablePoint &point1 = projData->getPoints().getObject(pt1);
 	const LGCAdjustablePoint &point2 = projData->getPoints().getObject(pt2);
@@ -138,7 +153,8 @@ TSparseMatrix TLSCalcRelativeErrorPoint::differenceDerivative(const TLGCData *pr
 	TFreeVector dFree = p2InDestFrame - p1InDestFrame;
 	diff = dFree.toRealVector();
 	// the Jacobian of d with respect to p1, p2 is -I, I where I is the 3x3 identity matrix
-	return -p1ToDestFrame.getPointDerivative(projData, point1) + p2ToDestFrame.getPointDerivative(projData, point2);
+	p1ToDestFrame.addPointDerivative(point1, -1.0, firstRow, triplets);
+	p2ToDestFrame.addPointDerivative(point2, 1.0, firstRow, triplets);
 }
 
 void TLSCalcRelativeErrorPoint::computeErel(TLGCData *projData)

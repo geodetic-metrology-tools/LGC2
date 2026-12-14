@@ -572,31 +572,30 @@ TDenseMatrix TLOR2LOR::getPartialDerivativeWrtPosition() const
 
 TSparseMatrix TLOR2LOR::getPointDerivative(const TLGCData *projData, const LGCAdjustablePoint &point)
 {
-	// provide derivatives
-	TPositionVector ptInSF = point.getEstimatedValue();
-
-	TDenseMatrix ptJac = getPartialDerivativeWrtPosition();
-	std::vector<std::pair<TAdjustableHelmertTransformation, TDenseMatrix>> trafoDerivatives = getPartialDerivativesWrtHelmertParameters(ptInSF);
+	std::vector<Eigen::Triplet<double>> triplets;
+	addPointDerivative(point, 1.0, 0, triplets);
 	TSparseMatrix jac(3, projData->fUEOIndices.UIndex);
-	jac.setZero();
-	// assemble unknown Jacobian of transformation
+	jac.setFromTriplets(triplets.begin(), triplets.end());
+	return jac;
+}
+
+void TLOR2LOR::addPointDerivative(const LGCAdjustablePoint &point, double factor, int firstRow, std::vector<Eigen::Triplet<double>> &triplets)
+{
+	// column relative[k] of a partial derivative belongs to the unknown firstUidx + k
+	const auto add = [&](const TDenseMatrix &partial, const std::vector<int> &relative, int firstUidx) {
+		for (size_t k = 0; k < relative.size(); ++k)
+			for (int row = 0; row < 3; ++row)
+				if (partial(row, relative[k]) != 0.0)
+					triplets.emplace_back(firstRow + row, firstUidx + static_cast<int>(k), factor * partial(row, relative[k]));
+	};
+
 	// sensitivity wrt trafo parameters
-	for (auto &pair : trafoDerivatives)
-	{
-		TAdjustableHelmertTransformation trafo = pair.first;
-		TDenseMatrix trafoJac = pair.second;
-		if (trafo.getNumUnkn() > 0)
-		{
-			jac.middleCols(trafo.getFirstUidx(), trafo.getNumUnkn()) = (trafoJac(Eigen::indexing::all, trafo.getRelativeUnknIndices())).sparseView();
-		}
-	}
+	for (const auto &pair : getPartialDerivativesWrtHelmertParameters(point.getEstimatedValue()))
+		if (pair.first.getNumUnkn() > 0)
+			add(pair.second, pair.first.getRelativeUnknIndices(), pair.first.getFirstUidx());
 	// sensitivity wrt transformed point
 	if (point.getNumUnkn() > 0)
-	{
-		jac.middleCols(point.getFirstUidx(), point.getNumUnkn()) = (ptJac(Eigen::indexing::all, point.getRelativeUnknIndices())).sparseView();
-	}
-
-	return jac;
+		add(getPartialDerivativeWrtPosition(), point.getRelativeUnknIndices(), point.getFirstUidx());
 }
 
 ///////////////////////////////////////////////////////////////////////////

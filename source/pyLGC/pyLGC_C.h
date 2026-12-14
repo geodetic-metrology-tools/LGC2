@@ -75,10 +75,19 @@ extern "C"
 	/* J * Qxx * J^T, J given as COO triplets (nrows x ncols, ncols = number of unknowns) */
 	PYLGC_API int
 		lgcEvaluatorPropagateCovariance(LGCEvaluator ev, const int *rows, const int *cols, const double *vals, int nnz, int nrows, int ncols, double **outData, int *outRows, int *outCols);
+	/* Diagonal blocks of J * Qxx * J^T, one blockSize x blockSize block for every blockSize consecutive rows of J, row-major one
+	   after the other in outData (outBlocks x blockSize x blockSize) */
+	PYLGC_API int
+		lgcEvaluatorPropagateCovarianceBlocks(LGCEvaluator ev, const int *rows, const int *cols, const double *vals, int nnz, int nrows, int ncols, int blockSize, double **outData, int *outBlocks);
 	/* 3 x 3 covariance of the point coordinates expressed in frame */
 	PYLGC_API int lgcEvaluatorGetPointCovariance(LGCEvaluator ev, const char *point, const char *frame, double **outData, int *outRows, int *outCols);
 	/* 3 x 3 covariance of the coordinate difference point2 - point1 expressed in frame */
 	PYLGC_API int lgcEvaluatorGetRelativeCovariance(LGCEvaluator ev, const char *point1, const char *point2, const char *frame, double **outData, int *outRows, int *outCols);
+	/* 3 x 3 covariances of the coordinate differences points2[i] - points1[i], computed together and returned row-major one after the
+	   other in outData (nPairs x 3 x 3). frames holds the frame the differences are expressed in: one for all pairs (nFrames = 1) or
+	   one per pair (nFrames = nPairs). */
+	PYLGC_API int
+		lgcEvaluatorGetRelativeCovariances(LGCEvaluator ev, const char *const *points1, const char *const *points2, int nPairs, const char *const *frames, int nFrames, double **outData);
 
 	/* Obs-index-to-line-number mapping (parallel key/value arrays) */
 	PYLGC_API int lgcEvaluatorGetObsIndexToLineNumber(LGCEvaluator ev, int **outKeys, int **outValues, int *outLen);

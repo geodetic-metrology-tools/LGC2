@@ -311,6 +311,10 @@ public:
 	/// otherwise from the covariance provider.
 	TDenseMatrix propagateCovariance(const TSparseMatrix &J) const;
 
+	/// Diagonal blocks of J * Qxx * J^T: block i belongs to the rows [i * blockSize, (i + 1) * blockSize) of J.
+	/// The blocks the stored covariance matrix does not cover go to the covariance provider together.
+	std::vector<TDenseMatrix> propagateCovarianceBlocks(const TSparseMatrix &J, int blockSize) const;
+
 	/// Creates a deep copy of the data and returns a shared pointer to it
 	std::shared_ptr<TLGCData> clone() const;
 

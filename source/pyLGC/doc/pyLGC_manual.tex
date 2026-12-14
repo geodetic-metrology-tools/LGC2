@@ -419,6 +419,12 @@ matrix.
     dense array, a \code{scipy.sparse} matrix or a
     \code{(rows, cols, vals, nrows, ncols)} tuple.
 
+\item[\code{propagateCovarianceBlocks(J, blockSize) -> numpy.ndarray}]
+    The diagonal blocks of $J\,Q_{xx}\,J^T$: one block for every
+    \code{blockSize} consecutive rows of $J$, returned as an array of
+    shape \code{(blocks, blockSize, blockSize)}. The blocks are
+    computed together.
+
 \item[\code{getPointCovariance(point, frame="ROOT") -> numpy.ndarray}]
     $3 \times 3$ covariance of the point coordinates expressed in
     \code{frame}.
@@ -426,6 +432,12 @@ matrix.
 \item[\code{getRelativeCovariance(point1, point2, frame="ROOT") -> numpy.ndarray}]
     $3 \times 3$ covariance of the coordinate difference
     \code{point2} $-$ \code{point1} expressed in \code{frame}.
+
+\item[\code{getRelativeCovariances(pairs, frame="ROOT") -> numpy.ndarray}]
+    The same for a list of \code{(point1, point2)} pairs, returned as
+    an array of shape \code{(pairs, 3, 3)}. \code{frame} is one frame
+    for all pairs or a list with one frame per pair. The pairs are
+    computed together, which is much faster than one call per pair.
 \end{description}
 
 \subsubsection*{Observation Mapping}

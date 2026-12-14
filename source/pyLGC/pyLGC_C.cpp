@@ -45,6 +45,16 @@ static int denseToArray(const Eigen::MatrixXd &mat, double **out, int *outRows, 
 	return 0;
 }
 
+/// Square blocks of one size, row-major one after the other in a new array
+static double *blocksToArray(const std::vector<Eigen::MatrixXd> &blocks, int blockSize)
+{
+	typedef Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> TRowMajorMatrix;
+	double *out = new double[blocks.size() * blockSize * blockSize];
+	for (size_t i = 0; i < blocks.size(); ++i)
+		Eigen::Map<TRowMajorMatrix>(out + i * blockSize * blockSize, blockSize, blockSize) = blocks[i];
+	return out;
+}
+
 static int extractSparse(const TSparseMatrix &mat, int **outRows, int **outCols, double **outVals, int *outNnz, int *outNrows, int *outNcols)
 {
 	int nnz = static_cast<int>(mat.nonZeros());
@@ -332,6 +342,28 @@ extern "C"
 		CATCH_ERR
 	}
 
+	int lgcEvaluatorPropagateCovarianceBlocks(LGCEvaluator ev, const int *rows, const int *cols, const double *vals, int nnz, int nrows, int ncols, int blockSize, double **outData, int *outBlocks)
+	{
+		try
+		{
+			std::vector<Eigen::Triplet<double>> triplets;
+			triplets.reserve(nnz);
+			for (int k = 0; k < nnz; ++k)
+			{
+				if (rows[k] < 0 || rows[k] >= nrows || cols[k] < 0 || cols[k] >= ncols)
+					throw std::out_of_range("Entry (" + std::to_string(rows[k]) + ", " + std::to_string(cols[k]) + ") outside the " + std::to_string(nrows) + " x "
+						+ std::to_string(ncols) + " matrix");
+				triplets.emplace_back(rows[k], cols[k], vals[k]);
+			}
+			TSparseMatrix J(nrows, ncols);
+			J.setFromTriplets(triplets.begin(), triplets.end());
+			*outData = blocksToArray(EV(ev).propagateCovarianceBlocks(J, blockSize), blockSize);
+			*outBlocks = nrows / blockSize;
+			return 0;
+		}
+		CATCH_ERR
+	}
+
 	int lgcEvaluatorGetPointCovariance(LGCEvaluator ev, const char *point, const char *frame, double **outData, int *outRows, int *outCols)
 	{
 		try
@@ -346,6 +378,20 @@ extern "C"
 		try
 		{
 			return denseToArray(EV(ev).getRelativeCovariance(point1, point2, frame), outData, outRows, outCols);
+		}
+		CATCH_ERR
+	}
+
+	int lgcEvaluatorGetRelativeCovariances(LGCEvaluator ev, const char *const *points1, const char *const *points2, int nPairs, const char *const *frames, int nFrames, double **outData)
+	{
+		try
+		{
+			std::vector<std::pair<std::string, std::string>> pairs;
+			pairs.reserve(nPairs);
+			for (int i = 0; i < nPairs; ++i)
+				pairs.emplace_back(points1[i], points2[i]);
+			*outData = blocksToArray(EV(ev).getRelativeCovariances(pairs, std::vector<std::string>(frames, frames + nFrames)), 3);
+			return 0;
 		}
 		CATCH_ERR
 	}

@@ -32,6 +32,7 @@ _ip = ctypes.POINTER(ctypes.c_int)
 _dp = ctypes.POINTER(ctypes.c_double)
 _ipp = ctypes.POINTER(_ip)
 _dpp = ctypes.POINTER(_dp)
+_cpp = ctypes.POINTER(_cp)
 _int = ctypes.c_int
 _dbl = ctypes.c_double
 
@@ -89,11 +90,21 @@ _ev_cov_propagate = _sig(
     _int,
     [_vp, _ip, _ip, _dp, _int, _int, _int, _dpp, _ip, _ip],
 )
+_ev_cov_propagate_blocks = _sig(
+    "lgcEvaluatorPropagateCovarianceBlocks",
+    _int,
+    [_vp, _ip, _ip, _dp, _int, _int, _int, _int, _dpp, _ip],
+)
 _ev_cov_point = _sig(
     "lgcEvaluatorGetPointCovariance", _int, [_vp, _cp, _cp, _dpp, _ip, _ip]
 )
 _ev_cov_relative = _sig(
     "lgcEvaluatorGetRelativeCovariance", _int, [_vp, _cp, _cp, _cp, _dpp, _ip, _ip]
+)
+_ev_cov_relative_many = _sig(
+    "lgcEvaluatorGetRelativeCovariances",
+    _int,
+    [_vp, _cpp, _cpp, _int, _cpp, _int, _dpp],
 )
 
 _ev_get_point = _sig("lgcEvaluatorGetPoint", _vp, [_vp, _cp])
@@ -171,6 +182,33 @@ def _dense(func, *args):
 
 def _int_array(values):
     return np.ascontiguousarray(values, dtype=np.intc).ravel()
+
+
+def _triplets(J):
+    """COO triplets and shape of J, given as scipy sparse matrix, as tuple
+    (rows, cols, vals, nrows, ncols) or as dense array."""
+    if hasattr(J, "tocoo"):
+        coo = J.tocoo()
+        rows, cols, vals = coo.row, coo.col, coo.data
+        nrows, ncols = coo.shape
+    elif isinstance(J, tuple):
+        rows, cols, vals, nrows, ncols = J
+    else:
+        dense = np.atleast_2d(np.asarray(J, dtype=np.float64))
+        rows, cols = np.nonzero(dense)
+        vals = dense[rows, cols]
+        nrows, ncols = dense.shape
+    vals = np.ascontiguousarray(vals, dtype=np.float64).ravel()
+    return _int_array(rows), _int_array(cols), vals, int(nrows), int(ncols)
+
+
+def _blocks(data, count, size):
+    """Copy of count square blocks of one size from a C array, which is freed."""
+    try:
+        out = np.ctypeslib.as_array(data, shape=(count * size * size,)).copy()
+    finally:
+        _free_double(data)
+    return out.reshape(count, size, size)
 
 
 def _sparse(func, *args):
@@ -316,20 +354,7 @@ class Evaluator:
         return _dense(_ev_cov_block, self._h, idx.ctypes.data_as(_ip), len(idx))
 
     def propagateCovariance(self, J):
-        if hasattr(J, "tocoo"):
-            coo = J.tocoo()
-            rows, cols, vals = coo.row, coo.col, coo.data
-            nrows, ncols = coo.shape
-        elif isinstance(J, tuple):
-            rows, cols, vals, nrows, ncols = J
-        else:
-            dense = np.atleast_2d(np.asarray(J, dtype=np.float64))
-            rows, cols = np.nonzero(dense)
-            vals = dense[rows, cols]
-            nrows, ncols = dense.shape
-        rows = _int_array(rows)
-        cols = _int_array(cols)
-        vals = np.ascontiguousarray(vals, dtype=np.float64).ravel()
+        rows, cols, vals, nrows, ncols = _triplets(J)
         return _dense(
             _ev_cov_propagate,
             self._h,
@@ -337,9 +362,29 @@ class Evaluator:
             cols.ctypes.data_as(_ip),
             vals.ctypes.data_as(_dp),
             len(vals),
-            int(nrows),
-            int(ncols),
+            nrows,
+            ncols,
         )
+
+    def propagateCovarianceBlocks(self, J, blockSize):
+        rows, cols, vals, nrows, ncols = _triplets(J)
+        data = _dp()
+        count = _int()
+        _check(
+            _ev_cov_propagate_blocks(
+                self._h,
+                rows.ctypes.data_as(_ip),
+                cols.ctypes.data_as(_ip),
+                vals.ctypes.data_as(_dp),
+                len(vals),
+                nrows,
+                ncols,
+                int(blockSize),
+                ctypes.byref(data),
+                ctypes.byref(count),
+            )
+        )
+        return _blocks(data, count.value, int(blockSize))
 
     def getPointCovariance(self, point, frame="ROOT"):
         return _dense(
@@ -354,6 +399,25 @@ class Evaluator:
             point2.encode("utf-8"),
             frame.encode("utf-8"),
         )
+
+    def getRelativeCovariances(self, pairs, frame="ROOT"):
+        frames = [frame] if isinstance(frame, str) else list(frame)
+        first = (_cp * len(pairs))(*[p.encode("utf-8") for p, _ in pairs])
+        second = (_cp * len(pairs))(*[p.encode("utf-8") for _, p in pairs])
+        names = (_cp * len(frames))(*[f.encode("utf-8") for f in frames])
+        data = _dp()
+        _check(
+            _ev_cov_relative_many(
+                self._h,
+                first,
+                second,
+                len(pairs),
+                names,
+                len(frames),
+                ctypes.byref(data),
+            )
+        )
+        return _blocks(data, len(pairs), 3)
 
     def getObsIndexToLineNumber(self):
         keys = _ip()

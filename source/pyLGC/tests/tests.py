@@ -486,6 +486,41 @@ def test_relative_covariance(chain):
     assert norm(C - np.diag([0.0, 9e-6, 0.0]), np.inf) < 1e-15
 
 
+def test_relative_covariances(chain):
+    # Var(h_j - h_i) = |j - i| mm^2: distant points, neighbours, a point with itself and the fixed P0
+    pairs = [("P1", "P10"), ("P3", "P4"), ("P7", "P2"), ("P5", "P5"), ("P0", "P6")]
+    variances = [9e-6, 1e-6, 5e-6, 0.0, 6e-6]
+    C = chain.getRelativeCovariances(pairs)
+    assert C.shape == (5, 3, 3)
+    for k, variance in enumerate(variances):
+        assert norm(C[k] - np.diag([0.0, 0.0, variance]), np.inf) < 1e-15
+    # frame RX100 is turned by 100 gon about X: the height difference becomes its Y axis
+    C = chain.getRelativeCovariances(pairs, "RX100")
+    for k, variance in enumerate(variances):
+        assert norm(C[k] - np.diag([0.0, variance, 0.0]), np.inf) < 1e-15
+    # one frame per pair
+    C = chain.getRelativeCovariances(pairs[:2], ["RX100", "ROOT"])
+    assert norm(C[0] - np.diag([0.0, 9e-6, 0.0]), np.inf) < 1e-15
+    assert norm(C[1] - np.diag([0.0, 0.0, 1e-6]), np.inf) < 1e-15
+    assert chain.getRelativeCovariances([]).shape == (0, 3, 3)
+
+
+def test_propagate_covariance_blocks(chain):
+    # rows h10 - h1 and h4: Var = 9 and 4 mm^2, Cov(h10 - h1, h4) = min(10, 4) - min(1, 4) = 3 mm^2
+    n = chain.getProblemDimensions().UIndex
+    i1 = chain.getPoint("P1").getFirstUidx()
+    i4 = chain.getPoint("P4").getFirstUidx()
+    i10 = chain.getPoint("P10").getFirstUidx()
+    J = (np.array([0, 0, 1]), np.array([i1, i10, i4]), np.array([-1.0, 1.0, 1.0]), 2, n)
+    V = chain.propagateCovarianceBlocks(J, 1)
+    assert V.shape == (2, 1, 1)
+    assert abs(V[0, 0, 0] - 9e-6) < 1e-15
+    assert abs(V[1, 0, 0] - 4e-6) < 1e-15
+    B = chain.propagateCovarianceBlocks(J, 2)
+    assert B.shape == (1, 2, 2)
+    assert norm(B[0] - 1e-6 * np.array([[9.0, 3.0], [3.0, 4.0]]), np.inf) < 1e-15
+
+
 def test_point_covariance(chain):
     C = chain.getPointCovariance("P10")
     assert norm(C - np.diag([0.0, 0.0, 10e-6]), np.inf) < 1e-15
@@ -497,11 +532,15 @@ def test_covariance_needs_solve():
     ev = pyLGC.Evaluator(CHAIN_FILE)
     with pytest.raises(RuntimeError, match="solve"):
         ev.getRelativeCovariance("P1", "P10")
+    with pytest.raises(RuntimeError, match="solve"):
+        ev.getRelativeCovariances([("P1", "P10")])
     ev.solve()
     ev.getRelativeCovariance("P1", "P10")
     ev.setParameters(ev.getEstimatedParameters())
     with pytest.raises(RuntimeError, match="solve"):
         ev.getCovarianceBlock([0])
+    with pytest.raises(RuntimeError, match="solve"):
+        ev.propagateCovarianceBlocks(np.ones((1, len(ev.getEstimatedParameters()))), 1)
 
 
 def test_covariance_invalid_requests(chain):
@@ -512,6 +551,12 @@ def test_covariance_invalid_requests(chain):
         chain.propagateCovariance(np.ones((1, n + 1)))
     with pytest.raises(RuntimeError, match="not found"):
         chain.getRelativeCovariance("P1", "P10", "NOFRAME")
+    with pytest.raises(RuntimeError, match="multiple"):
+        chain.propagateCovarianceBlocks(np.ones((2, n)), 3)
+    with pytest.raises(RuntimeError, match="not found"):
+        chain.getRelativeCovariances([("P1", "P10")], "NOFRAME")
+    with pytest.raises(RuntimeError, match="one per pair"):
+        chain.getRelativeCovariances([("P1", "P10")], ["ROOT", "RX100"])
 
 
 # ---------------------------------------------------------------------------

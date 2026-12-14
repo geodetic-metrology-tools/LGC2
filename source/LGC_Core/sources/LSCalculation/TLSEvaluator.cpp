@@ -317,6 +317,12 @@ TDenseMatrix TLSEvaluator::propagateCovariance(const TSparseMatrix &J) const
 	return fData->propagateCovariance(J);
 }
 
+std::vector<TDenseMatrix> TLSEvaluator::propagateCovarianceBlocks(const TSparseMatrix &J, int blockSize) const
+{
+	checkCovarianceValid();
+	return fData->propagateCovarianceBlocks(J, blockSize);
+}
+
 TDenseMatrix TLSEvaluator::getPointCovariance(const std::string &point, const std::string &frame) const
 {
 	checkCovarianceValid();
@@ -329,6 +335,24 @@ TDenseMatrix TLSEvaluator::getRelativeCovariance(const std::string &point1, cons
 	checkCovarianceValid();
 	TVector diff;
 	return fData->propagateCovariance(TLSCalcRelativeErrorPoint::differenceDerivative(fData.get(), point1, point2, frame, diff));
+}
+
+std::vector<TDenseMatrix> TLSEvaluator::getRelativeCovariances(const std::vector<std::pair<std::string, std::string>> &pairs, const std::vector<std::string> &frames) const
+{
+	checkCovarianceValid();
+	if (frames.size() != 1 && frames.size() != pairs.size())
+		throw std::invalid_argument(
+			"Relative covariances: " + std::to_string(frames.size()) + " frames given for " + std::to_string(pairs.size()) + " point pairs, expected one or one per pair.");
+
+	// the derivatives of all differences below each other, three rows per pair
+	std::vector<Eigen::Triplet<double>> triplets;
+	TVector diff;
+	for (size_t k = 0; k < pairs.size(); ++k)
+		TLSCalcRelativeErrorPoint::addDifferenceDerivative(
+			fData.get(), pairs[k].first, pairs[k].second, frames.size() == 1 ? frames.front() : frames[k], 3 * static_cast<int>(k), triplets, diff);
+	TSparseMatrix J(3 * static_cast<int>(pairs.size()), fData->fUEOIndices.UIndex);
+	J.setFromTriplets(triplets.begin(), triplets.end());
+	return fData->propagateCovarianceBlocks(J, 3);
 }
 
 Eigen::VectorXd TLSEvaluator::getCalcMeas() const

@@ -157,6 +157,16 @@ public:
 	\param diff receives pt2 - pt1 in destFrame */
 	static TSparseMatrix differenceDerivative(const TLGCData *projData, const std::string &pt1, const std::string &pt2, const std::string &destFrame, TVector &diff);
 
+	/*! Appends the non-zeros of differenceDerivative to triplets, in the rows firstRow to firstRow + 2.
+	\param diff receives pt2 - pt1 in destFrame */
+	static void addDifferenceDerivative(const TLGCData *projData,
+		const std::string &pt1,
+		const std::string &pt2,
+		const std::string &destFrame,
+		int firstRow,
+		std::vector<Eigen::Triplet<double>> &triplets,
+		TVector &diff);
+
 private:
 	std::string fPoint1; /*!< name of the 1st point */
 	std::string fPoint2; /*!< name of the 2nd point */

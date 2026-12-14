@@ -62,10 +62,15 @@ public:
 	TDenseMatrix getCovarianceBlock(const std::vector<int> &unknowns) const;
 	// J * Qxx * J^T, J with one column per unknown
 	TDenseMatrix propagateCovariance(const TSparseMatrix &J) const;
+	// diagonal blocks of J * Qxx * J^T, one for every blockSize consecutive rows of J
+	std::vector<TDenseMatrix> propagateCovarianceBlocks(const TSparseMatrix &J, int blockSize) const;
 	// 3 x 3 covariance of the coordinates of a point expressed in frame
 	TDenseMatrix getPointCovariance(const std::string &point, const std::string &frame) const;
 	// 3 x 3 covariance of the coordinate difference point2 - point1 expressed in frame
 	TDenseMatrix getRelativeCovariance(const std::string &point1, const std::string &point2, const std::string &frame) const;
+	// 3 x 3 covariances of the coordinate differences second - first of many point pairs, computed together;
+	// frames holds the frame the differences are expressed in, one for all pairs or one per pair
+	std::vector<TDenseMatrix> getRelativeCovariances(const std::vector<std::pair<std::string, std::string>> &pairs, const std::vector<std::string> &frames) const;
 	// observation vector L of the misclosure W = F(x) - L, in the order of the observation indices (radians, metres);
 	// a point with sigma contributes its observed coordinates rotMat x_obs, equal to rotMat x_prov for the input as read;
 	// a RADI contributes the observed offset of its point from the line, 0 unless given. Requires evaluate()
