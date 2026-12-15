@@ -284,7 +284,7 @@ class AdjustableObject:
         return _adj_get_name(self._h).decode("utf-8")
 
     def getFirstUidx(self):
-        return _adj_get_uidx(self._h)
+        return _check(_adj_get_uidx(self._h))
 
     def getRelativeUnknIndices(self):
         return _ints(_adj_get_rel, self._h)

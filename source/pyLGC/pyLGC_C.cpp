@@ -481,7 +481,11 @@ extern "C"
 
 	int lgcAdjObjGetFirstUidx(LGCAdjObj obj)
 	{
-		return ADJ(obj).getFirstUidx();
+		try
+		{
+			return ADJ(obj).getFirstUidx();
+		}
+		CATCH_ERR
 	}
 
 	int lgcAdjObjGetRelativeUnknIndices(LGCAdjObj obj, int **outData, int *outLen)

@@ -105,6 +105,7 @@ extern "C"
 	PYLGC_API LGCAdjObj lgcEvaluatorGetPoint(LGCEvaluator ev, const char *name);
 	PYLGC_API LGCAdjObj lgcEvaluatorGetFrame(LGCEvaluator ev, const char *name);
 	PYLGC_API const char *lgcAdjObjGetName(LGCAdjObj obj);
+	/* Index of the first unknown of the object, -1 on error: an object without unknowns has none */
 	PYLGC_API int lgcAdjObjGetFirstUidx(LGCAdjObj obj);
 	PYLGC_API int lgcAdjObjGetRelativeUnknIndices(LGCAdjObj obj, int **outData, int *outLen);
 	PYLGC_API int lgcAdjObjGetEstVector(LGCAdjObj obj, double **outData, int *outLen);

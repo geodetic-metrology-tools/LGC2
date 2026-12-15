@@ -444,6 +444,18 @@ def test_getEstVector_fixed_frame(ev):
     assert norm(root.getEstVector() - est_before, np.inf) < 1e-10
 
 
+def test_first_unknown_index_of_fixed_object():
+    # P0 is fixed and the frame RX100 has no free parameter: neither has an unknown index
+    ev = pyLGC.Evaluator(CHAIN_FILE)
+    assert len(ev.getPoint("P0").getRelativeUnknIndices()) == 0
+    with pytest.raises(RuntimeError, match="fixed"):
+        ev.getPoint("P0").getFirstUidx()
+    assert len(ev.getFrame("RX100").getRelativeUnknIndices()) == 0
+    with pytest.raises(RuntimeError):
+        ev.getFrame("RX100").getFirstUidx()
+    assert ev.getPoint("P1").getFirstUidx() >= 0
+
+
 # --- Covariances ---
 # Levelling chain: P0 fixed, heights of P1..P10 unknown, one height difference of sigma 1 mm between
 # neighbours. h_i is the sum of the first i differences, so Var(h_i) = i mm^2 and Cov(h_i, h_j) = min(i, j) mm^2.
