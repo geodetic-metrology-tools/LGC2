@@ -1251,21 +1251,21 @@ void TFRAMEWriter::writeFRAMEDefinition(const TAdjustableHelmertTransformation &
 		{
 			(*stream) << TABs;
 			(*stream).writeStringLeft(nameWidth, "XY ROT. COVAR (GON^2): ");
-			(*stream) << frameCovar(3, 4) * RAD2GON << (separator);
+			(*stream) << frameCovar(3, 4) * RAD2GON * RAD2GON << (separator);
 		}
 
 		if (!frame.isRotationFixed(1) && !frame.isRotationFixed(2))
 		{
 			(*stream) << TABs;
 			(*stream).writeStringLeft(nameWidth, "YZ ROT. COVAR (GON^2): ");
-			(*stream) << frameCovar(4, 5) * RAD2GON << (separator);
+			(*stream) << frameCovar(4, 5) * RAD2GON * RAD2GON << (separator);
 		}
 
 		if (!frame.isRotationFixed(0) && !frame.isRotationFixed(2))
 		{
 			(*stream) << TABs;
 			(*stream).writeStringLeft(nameWidth, "XZ ROT. COVAR (GON^2): ");
-			(*stream) << frameCovar(3, 5) * RAD2GON << (separator);
+			(*stream) << frameCovar(3, 5) * RAD2GON * RAD2GON << (separator);
 		}
 
 		(*stream) << "\n";
